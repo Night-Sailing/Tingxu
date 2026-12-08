@@ -37,6 +37,8 @@
   .source-dot.qq{background:#2a9df4;}
   .source-dot.kuwo{background:#f5a623;}
   .source-dot.joox{background:#7b68ee;}
+  .source-dot.migu{background:#1c9b80;}
+  .source-dot.qianqian{background:#ca5184;}
   .nc-limit{display:flex;align-items:center;gap:6px;color:#888;}
   .nc-limit select{border:1px solid #e3e3e6;border-radius:6px;padding:4px 8px;}
   .nc-status{margin-top:8px;color:#999;font-size:12px;display:flex;gap:10px;}
@@ -350,6 +352,8 @@
         sourceNetease:"网易云",
         sourceQQ:"QQ音乐",
         sourceKuwo:"酷我",
+        sourceMigu:"咪咕",
+        sourceQianqian:"千千",
         sourceJoox:"JOOX",
         modalNewPlaylistTitle:"新建歌单",
         modalNewPlaylistDesc:"给你的歌单取一个可爱的名字吧～",
@@ -431,6 +435,8 @@
         sourceNetease:"Netease",
         sourceQQ:"QQ Music",
         sourceKuwo:"Kuwo",
+        sourceMigu:"Migu",
+        sourceQianqian:"Qianqian",
         sourceJoox:"JOOX",
         modalNewPlaylistTitle:"Create Playlist",
         modalNewPlaylistDesc:"Give your playlist a cute name!",
@@ -483,11 +489,11 @@
     }
 
     function getInterleavedSearchList(){
-      const grouped={netease:[],qq:[],kuwo:[],joox:[]};
+      const grouped={netease:[],qq:[],kuwo:[],joox:[],migu:[],qianqian:[]};
       state.searchResults.forEach(t=>{if(grouped[t.source])grouped[t.source].push(t);});
       Object.keys(grouped).forEach(k=>grouped[k].sort((a,b)=>(a.displayIndex||0)-(b.displayIndex||0)));
-      const order=['netease','qq','kuwo','joox'];
-      const idx={netease:0,qq:0,kuwo:0,joox:0};
+      const order=Object.keys(grouped);
+      const idx=Object.fromEntries(order.map(s=>[s,0]));
       const out=[];
       let added=true;
       while(added){
@@ -1390,6 +1396,13 @@
 
     // ===================== 收藏 / 播放 =====================
 
+    function sourceLabelKey(source){
+      return {
+        netease:'sourceNetease', qq:'sourceQQ', joox:'sourceJoox',
+        kuwo:'sourceKuwo', migu:'sourceMigu', qianqian:'sourceQianqian'
+      }[source]||'sourceKuwo';
+    }
+
     function isFavorite(track){
       if(!track)return false;
       return state.favorites.some(x=>x.uid===track.uid);
@@ -1410,9 +1423,7 @@
         dom.trackArtist.textContent=track.artist||'';
 
         const sk=track.source;
-        const key=sk==='netease'?'sourceNetease':
-                  sk==='qq'?'sourceQQ':
-                  sk==='joox'?'sourceJoox':'sourceKuwo';
+        const key=sourceLabelKey(sk);
         dom.trackSourcePill.style.display='inline-flex';
         dom.trackSourcePill.className='source-pill source-'+sk;
         dom.trackSourcePill.innerHTML='';
@@ -1634,9 +1645,7 @@
         src.className='mini-source';
         const dot=document.createElement('span');
         dot.className='source-dot '+track.source;
-        const key=track.source==='netease'?'sourceNetease':
-                 track.source==='qq'?'sourceQQ':
-                 track.source==='joox'?'sourceJoox':'sourceKuwo';
+        const key=sourceLabelKey(track.source);
         const txt=document.createElement('span');
         txt.textContent=t(key);
         src.appendChild(dot);src.appendChild(txt);
@@ -1706,9 +1715,7 @@
         const aSpan=document.createElement('span'); aSpan.textContent=track.artist||'';
         const sSpan=document.createElement('span');
         const dot=document.createElement('span'); dot.className='source-dot '+track.source;
-        const key=track.source==='netease'?'sourceNetease':
-                 track.source==='qq'?'sourceQQ':
-                 track.source==='joox'?'sourceJoox':'sourceKuwo';
+        const key=sourceLabelKey(track.source);
         const txt=document.createElement('span'); txt.textContent=t(key);
         sSpan.appendChild(dot);sSpan.appendChild(txt);
         sub.appendChild(aSpan);sub.appendChild(sSpan);

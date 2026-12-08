@@ -368,18 +368,10 @@ def artist_tracks(name, limit=200):
     否则接口返回空数组。实测热门歌手约 180 首、翻 6 页、约 10 秒。
     """
     name_norm = norm(name)
-    rows, seen, page, misses = [], set(), 1, 0
-    while len(rows) < limit and page <= 10:
+    rows, seen, misses = [], set(), 0
+    for page in range(1, 11):
         batch = meting_search_retry(name, 'netease', limit=50, page=page, tries=3)
-        if not batch:
-            misses += 1
-            if misses >= 2:
-                break
-            page += 1
-            time.sleep(2.5)
-            continue
-        misses = 0
-        added = 0
+        before = len(rows)
         for t in batch:
             if name_norm not in norm(t.get('artist')):
                 continue
@@ -388,13 +380,12 @@ def artist_tracks(name, limit=200):
                 continue
             seen.add(key)
             rows.append(t)
-            added += 1
             if len(rows) >= limit:
-                break
-        page += 1
-        if added == 0 and page > 2:
+                return rows
+        misses = misses + 1 if len(rows) == before else 0
+        if misses >= 2:
             break
-        if page <= 10:
+        if page < 10:
             time.sleep(2.2)
     return rows
 
@@ -404,6 +395,7 @@ def artist_tracks(name, limit=200):
 CACHE_ROOT = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
                           'MusicPlayerDesktop', 'cache')
 CACHE_LIMIT_BYTES = 1024 * 1024 * 1024  # 1 GB
+WHOLE_PLAYBACK_LIMIT = 32 * 1024 * 1024
 _PREFETCH_LOCK = threading.Lock()
 _PREFETCH_JOBS = {}
 
@@ -597,12 +589,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
         return parsed, param
 
-    def _serve_cache(self, path, ext, download_name=None):
+    def _serve_cache(self, path, ext, download_name=None, whole=False):
         """从本地缓存文件直接应答，支持 Range。"""
         size = os.path.getsize(path)
+        if whole and size > WHOLE_PLAYBACK_LIMIT:
+            self.send_response(413)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         start, end = 0, size - 1
         match = re.fullmatch(r'bytes=([0-9]{0,20})-([0-9]{0,20})',
-                             self.headers.get('Range', '').strip())
+                             self.headers.get('Range', '').strip()) if not whole else None
         if match and any(match.groups()):
             first, last = match.groups()
             if first:
@@ -646,7 +643,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except Exception:
             self.close_connection = True
 
-    def _proxy_audio(self, target, src, ext, download_name=None):
+    def _proxy_audio(self, target, src, ext, download_name=None, whole=False):
         """播放 / 下载统一代理：先看本地缓存，没有再回源并顺手落缓存。"""
         if not target:
             self.send_response(400)
@@ -657,7 +654,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = cache_path(target)
         # 播放请求和后台预取共用同一个下载任务，避免重复回源或退回不稳定的流式播放。
         if prefetch_to_cache(target, src, path):
-            self._serve_cache(path, ext, download_name)
+            self._serve_cache(path, ext, download_name, whole)
             return
 
         body = b'Audio download failed; playback was not started.'
@@ -693,7 +690,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
 
         if path == '/api/stream':
-            self._proxy_audio(param('u'), param('src'), param('ext'))
+            self._proxy_audio(param('u'), param('src'), param('ext'), whole=param('whole') == '1')
             return
 
         if path == '/api/download':

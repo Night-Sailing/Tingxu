@@ -534,11 +534,9 @@ EXTRA_JS = r'''
       if(!name){showToast('歌单信息缺失，请删掉后重新建');return;}
       showToast('正在重新抓取「'+name+'」的全部歌曲⋯⋯');
       try{
-        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=200');
-        const data=await res.json();
-        if(!data.ok||!data.items||!data.items.length){showToast('抓取失败，请稍后重试');return;}
-        const tracks=data.items.map((t,i)=>apiToLegacy(t,'artist-'+name,i));
-        p.tracks=tracks; p.count=tracks.length; p.cover=tracks[0]&&tracks[0].pic||'';
+        const tracks=await collectArtistTracks(name,p.tracks);
+        if(!tracks.length){showToast('抓取失败，请稍后重试');return;}
+        updateArtistPlaylist(p,tracks);
         saveFavPlaylists();
         openLocalPlaylist(p);
       }catch(e){
@@ -584,7 +582,8 @@ EXTRA_JS = r'''
         artist:t.artist||'',
         album:t.album||'',
         audioUrl:t.streamUrl||t.rawUrl||'',
-        lrcUrl:t.lrc||'',
+        lrcUrl:/^https?:\/\//i.test(t.lrc||'')?t.lrc:'',
+        lrc:/^https?:\/\//i.test(t.lrc||'')?'':(t.lrc||''),
         pic:t.pic||'',
         duration:t.duration||0,
         ext:t.ext||'mp3',
@@ -981,7 +980,7 @@ EXTRA_JS = r'''
         }
       };
       a.addEventListener('loadedmetadata',seek,{once:true});
-      a.src=playbackUrl(state.currentTrack);
+      setPlaybackSource(state.currentTrack);
       const title=$('track-title'),artist=$('track-artist');
       if(title)title.textContent=t.title||'';
       if(artist)artist.textContent=t.artist||'';
@@ -1049,12 +1048,16 @@ EXTRA_JS = r'''
     // ================= 搜索结果去重 =================
     // 同一首歌会被网易云 / JOOX / QQ / 酷我 各返回一次，只留最可能播得出来的那一版
     const SRC_RANK={netease:5,migu:4,joox:3,qq:2,kuwo:1};
-    function dedupeKey(t){
-      const clean=(s)=>String(s||'').toLowerCase()
+    function cleanSearchText(s){
+      return String(s||'').toLowerCase()
         .replace(/[\u200b-\u200f\u2060\ufeff]/g,'')
         .replace(/\s+/g,'')
         .replace(/[·•,，、\-_~～]/g,'');
-      return clean(t.title)+'|'+clean(t.artist);
+    }
+    function dedupeKey(t){
+      const credits=String(t.artist||'').split(/\s*(?:[/／、,，;；|&＆])\s*/)
+        .map(cleanSearchText).filter(Boolean).sort();
+      return cleanSearchText(t.title)+'|'+credits.join('/');
     }
     function dedupeSearchList(list){
       const bucket=new Map();
@@ -1066,7 +1069,7 @@ EXTRA_JS = r'''
         // 已经在列表里的版本若来自更易失效的源，换成靠得住的源
         const rank=SRC_RANK[t.source]||0;
         const curRank=SRC_RANK[cur.source]||0;
-        if(rank>curRank)bucket.set(key,t);
+        if(rank>curRank||(rank===curRank&&t.audioUrl&&!cur.audioUrl))bucket.set(key,t);
       });
       return Array.from(bucket.values());
     }
@@ -1079,11 +1082,47 @@ EXTRA_JS = r'''
     }
     let playRequest=0;
     function playbackUrl(track){
-      const url=track.audioUrl;
+      const url=track.audioUrl||'';
       if(!/^https?:\/\//i.test(url))return url;
       const match=url.match(/\.(flac|m4a|aac|ogg|oga|opus|wav|mp3)(?=[?#]|$)/i);
       const ext=match?match[1].toLowerCase():(track.ext||'mp3');
       return '/api/stream?'+new URLSearchParams({u:url,src:track.source||'netease',ext});
+    }
+    let audioLoadController=null, audioSourcePending=null, audioBlobUrl='';
+    function clearPlaybackSource(){
+      if(audioLoadController)audioLoadController.abort();
+      audioLoadController=null;
+      audioSourcePending=null;
+      if(audioBlobUrl)URL.revokeObjectURL(audioBlobUrl);
+      audioBlobUrl='';
+    }
+    function setPlaybackSource(track){
+      clearPlaybackSource();
+      const audio=$('audio');
+      const url=playbackUrl(track);
+      const controller=new AbortController();
+      audioLoadController=controller;
+      audioSourcePending=(async()=>{
+        let source=url;
+        if(url.startsWith('/api/stream?')){
+          try{
+            const res=await fetch(url+'&whole=1',{signal:controller.signal});
+            if(res.ok){
+              const blob=await res.blob();
+              if(controller.signal.aborted)return false;
+              if(blob.size)source=audioBlobUrl=URL.createObjectURL(blob);
+            }else if(res.body){
+              await res.body.cancel();
+            }
+          }catch(e){
+            if(controller.signal.aborted)return false;
+          }
+        }
+        if(controller.signal.aborted)return false;
+        audio.src=source;
+        return true;
+      })();
+      return audioSourcePending;
     }
     // 播到三分之一就把下一首悄悄下好，切歌时不会再等
     let prefetchMark='';
@@ -1118,43 +1157,96 @@ EXTRA_JS = r'''
         return m?decodeURIComponent(m[1]):u;
       }catch(e){return u;}
     }
+    async function collectArtistTracks(name, savedTracks){
+      let catalog=[];
+      try{
+        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=200');
+        const data=await res.json();
+        if(data.ok&&Array.isArray(data.items)){
+          catalog=data.items.map((t,i)=>apiToLegacy(t,'catalog',i));
+        }
+      }catch(e){
+        console.warn('Artist catalog unavailable',e);
+      }
+      const normalizedName=cleanSearchText(name);
+      if(activeDeepSearch&&activeDeepSearch.name===name)await activeDeepSearch.promise;
+      const matches=state.searchResults.filter(t=>t.title&&t.keyword===name&&
+        (cleanSearchText(t.artist)===normalizedName||
+          String(t.artist||'').split(/\s*(?:[/／、,，;；|&＆])\s*/)
+            .some(artist=>cleanSearchText(artist)===normalizedName)));
+      return dedupeSearchList([...(savedTracks||[]),...matches,...catalog]).map((t,i)=>{
+        // The former artist and search lists can reuse each other's identifiers.
+        const id=(t.songid||'')+'-'+i;
+        return {...t, uid:'artist-'+name+'-'+t.source+'-'+id, displayIndex:i,
+                cover:t.cover||t.pic||''};
+      });
+    }
+    function updateArtistPlaylist(pl, tracks){
+      pl.tracks=tracks;
+      pl.count=tracks.length;
+      pl.desc='按歌手名生成，共 '+tracks.length+' 首。';
+      pl.cover=tracks[0].cover||'';
+      pl._local=true;
+    }
     async function buildArtistPlaylist(){
       const input=$('search-input');
       const name=input?input.value.trim():'';
       if(!name){showToast('先在搜索框输入歌手名');if(input)input.focus();return;}
+      const button=$('artist-build-btn');
+      if(button.disabled)return;
+      button.disabled=true;
       const status=$('search-status');
-      const barText='正在抓取「'+name+'」的全部歌曲，约需 10 秒⋯⋯';
+      const barText='正在合并「'+name+'」的歌曲⋯⋯';
       if(status)status.textContent=barText;
       showToast(barText);
       try{
-        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=200');
-        const data=await res.json();
-        if(!data.ok||!data.items||!data.items.length){
+        const id='artist-'+name;
+        const existing=favPlaylists.find(p=>p.id===id&&p.source==='netease');
+        const tracks=await collectArtistTracks(name,existing&&existing.tracks);
+        if(!tracks.length){
           showToast('没抓到「'+name+'」的歌曲，换个写法试一次');
-          if(status)status.textContent='抓取失败：'+(data.error||'无结果');
+          if(status)status.textContent='未找到该歌手的歌曲';
           return;
         }
-        const tracks=data.items.map((t,i)=>apiToLegacy(t,'artist-'+name,i));
-        const pl={
-          id:'artist-'+name, name:name+' · 全部歌曲',
-          desc:'按歌手名自动抓取，共 '+tracks.length+' 首。',
-          cover:'', count:tracks.length, source:'netease',
-          tracks:tracks, _local:true
-        };
-        if(!isFavPlaylist(pl)){favPlaylists.push(pl);saveFavPlaylists();}
-        detailFrom='home';
-        showPlaylistDetail(pl.name,pl.desc,pl.cover,tracks,pl);
+        const pl=existing||{id,name:name+' · 全部歌曲',source:'netease'};
+        updateArtistPlaylist(pl,tracks);
+        if(!existing)favPlaylists.push(pl);
+        saveFavPlaylists();
+        detailFrom='favorites';
+        openLocalPlaylist(pl);
         if(status)status.textContent='已生成歌单：'+pl.name+'（'+tracks.length+' 首）';
-        showToast('已生成并收藏：'+pl.name);
+        showToast((existing?'已更新收藏歌单：':'已生成并收藏：')+pl.name);
       }catch(e){
         console.error('buildArtistPlaylist failed',e);
         showToast('抓取失败，请稍后重试');
+      }finally{
+        button.disabled=false;
       }
     }
-    async function deepSearch(silent){
+    let activeDeepSearch=null;
+    function deepSearch(silent){
       const input=$('search-input');
       const kw=input?input.value.trim():'';
       if(!kw){if(!silent)showToast('先输入关键词');return;}
+      if(!silent)switchView('search','list');
+      if(state.searchKeyword!==kw){
+        if(silent)return;
+        state.searchKeyword=kw;
+        state.searchResults=[];
+        state.noMoreResults=false;
+        renderMiniSearchList();
+        if(dom.searchCount)dom.searchCount.textContent='0';
+      }
+      const results=state.searchResults;
+      if(activeDeepSearch&&activeDeepSearch.results===results)return activeDeepSearch.promise;
+      const search={name:kw,results};
+      search.promise=addDeepSearchResults(kw,results,silent).finally(()=>{
+        if(activeDeepSearch===search)activeDeepSearch=null;
+      });
+      activeDeepSearch=search;
+      return search.promise;
+    }
+    async function addDeepSearchResults(kw,results,silent){
       const status=$('search-status');
       if(!silent){
         if(status)status.textContent='正在从 QQ / 酷我 / 咪咕 / 千千 补搜，约需 20 秒⋯⋯';
@@ -1165,13 +1257,15 @@ EXTRA_JS = r'''
       try{
         const res=await fetch('/api/deepsearch?kw='+encodeURIComponent(kw)+'&sources=qq,kuwo,migu,qianqian&size=8');
         const data=await res.json();
+        if(results!==state.searchResults)return;
         if(!data.ok||!data.items||!data.items.length){
           if(!silent){showToast('补搜没有结果');if(status)status.textContent='补搜没有结果';}
           return;
         }
         const start=state.searchResults.length;
         data.items.forEach((t,i)=>{
-          const tr=apiToLegacy(t,'deep-'+start,i+start);
+          const tr=apiToLegacy(t,'deep-'+kw+'-'+start,i+start);
+          tr.keyword=kw;
           state.searchResults.push(tr);
           state.trackMap.set(tr.uid,tr);
         });
@@ -1367,7 +1461,9 @@ EXTRA_JS = r'''
       }
     }
     function openLocalPlaylist(p){
-      const tracks=buildTracks(p.tracks,p.source||'netease','local-'+p.id);
+      const tracks=String(p.id).startsWith('artist-')?
+        p.tracks.map(t=>({...t,cover:t.cover||t.pic||''})):
+        buildTracks(p.tracks,p.source||'netease','local-'+p.id);
       showPlaylistDetail(p.name,p.desc,p.cover,tracks,p);
     }
     async function openPlaylist(pid, source){
@@ -1560,7 +1656,9 @@ EXTRA_JS = r'''
             if(request!==playRequest)return;
             if(d.ok&&d.track&&d.track.streamUrl){
               t.audioUrl=d.track.streamUrl;
-              audio.src=d.track.streamUrl;
+              t.source=d.track.source||t.source;
+              t.ext=d.track.ext||t.ext;
+              if(!await setPlaybackSource(t)||request!==playRequest)return;
               await audio.play();
               if(request!==playRequest)return;
               showToast('已切换到 '+d.track.source+' 音源：'+t.title);
@@ -1629,11 +1727,13 @@ js = js.replace(track_start, """      const request=++playRequest;
       dom.audio.pause();
       dom.audio.removeAttribute('src');
       dom.audio.load();
+      clearPlaybackSource();
       dom.audio.dataset.fallingBack='0';
       dom.audio.dataset.fallbackTried='';
 """ + track_start, 1)
 assert '        dom.audio.src=track.audioUrl;' in js
-js = js.replace('        dom.audio.src=track.audioUrl;', '        dom.audio.src=playbackUrl(track);', 1)
+js = js.replace('        dom.audio.src=track.audioUrl;',
+                '        if(!await setPlaybackSource(track)||request!==playRequest)return;', 1)
 js = js.replace('        await ensureTrackDetails(track);\n        applyUI();',
                 '        await ensureTrackDetails(track);\n        if(request!==playRequest)return;\n        applyUI();', 1)
 js = js.replace('        await dom.audio.play();\n        state.isPlaying=true;',
@@ -1641,6 +1741,21 @@ js = js.replace('        await dom.audio.play();\n        state.isPlaying=true;'
 js = js.replace("      }catch(e){\n        console.error(e);\n        showToast(t('toastPlayError'));",
                 "      }catch(e){\n        if(request!==playRequest)return;\n"
                 "        console.error(e);\n        showToast(t('toastPlayError'));", 1)
+old_toggle = """      if(!dom.audio.src)return;
+      if(state.isPlaying)dom.audio.pause();
+      else dom.audio.play().catch(e=>console.error(e));"""
+assert old_toggle in js
+js = js.replace(old_toggle, """      const pending=audioSourcePending;
+      if(!dom.audio.src&&pending){
+        pending.then(ready=>{
+          if(ready&&audioSourcePending===pending&&dom.audio.paused){
+            dom.audio.play().catch(e=>console.error(e));
+          }
+        });
+      }else if(dom.audio.src){
+        if(dom.audio.paused)dom.audio.play().catch(e=>console.error(e));
+        else dom.audio.pause();
+      }""", 1)
 
 # 每源默认取 30 首（原默认 10 首，四个源去重后只剩十几首，搜歌手明显不够用）
 html = html.replace(

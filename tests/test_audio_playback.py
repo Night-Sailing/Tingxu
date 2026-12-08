@@ -124,6 +124,19 @@ class AudioPlaybackTests(unittest.TestCase):
         self.assertEqual(UpstreamHandler.requests, 1)
         self.assertEqual(Path(cache).read_bytes(), PAYLOAD)
 
+    def test_whole_playback_sends_all_bytes_and_leaves_range_available(self):
+        stream = self.stream_path()
+        status, _, body = self.get_audio(stream + '&whole=1', 'bytes=100-199')
+        self.assertEqual((status, body), (200, PAYLOAD))
+
+        with patch.object(launcher, 'WHOLE_PLAYBACK_LIMIT', len(PAYLOAD) - 1):
+            status, _, body = self.get_audio(stream + '&whole=1')
+        self.assertEqual((status, body), (413, b''))
+
+        status, _, body = self.get_audio(stream, 'bytes=100-199')
+        self.assertEqual((status, body), (206, PAYLOAD[100:200]))
+        self.assertEqual(UpstreamHandler.requests, 1)
+
     def test_slow_complete_download_exceeding_old_budget_is_not_streamed(self):
         status, _, body = self.get_audio(self.stream_path('/slow'), timeout=45)
         self.assertEqual(status, 200)

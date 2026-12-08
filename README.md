@@ -61,7 +61,7 @@ python -m PyInstaller "音乐播放器-final.spec" --noconfirm
 
 Run `python launcher.py` to start the app from source. The packaged executable is written to `dist/`.
 
-Desktop playback downloads the complete track before serving it from the cache. Concurrent playback and prefetch requests share one download. Once cached, the browser can request byte ranges locally for seeking.
+Desktop playback downloads the complete track before serving it from the cache. Concurrent playback and prefetch requests share one download. The player loads audio files up to 32 MiB before starting playback. Larger files use local byte ranges for playback and seeking.
 
 Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\MusicPlayerDesktop\library.json`. This file is independent of the executable and is retained when rebuilding or moving the application.
 
