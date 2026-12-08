@@ -920,8 +920,14 @@ EXTRA_JS = r'''
     function loadPrefs(){
       try{return JSON.parse(localStorage.getItem(PREF_KEY)||'{}')||{};}catch(e){return {};}
     }
+    function savePrefs(values){
+      try{
+        const prefs=Object.assign(loadPrefs(),values);
+        durableStorage.setItemAsync(PREF_KEY,JSON.stringify(prefs));
+      }catch(e){console.error('Preference save failed',e);}
+    }
     function savePref(key,val){
-      try{const p=loadPrefs();p[key]=val;localStorage.setItem(PREF_KEY,JSON.stringify(p));}catch(e){}
+      savePrefs({[key]:val});
     }
     function applyPrefs(){
       const p=loadPrefs();
@@ -950,9 +956,11 @@ EXTRA_JS = r'''
             last=now;
             const t=state.currentTrack;
             if(t&&t.title&&a.currentTime>1){
-              savePref('lastTrack',{title:t.title,artist:t.artist,audioUrl:t.audioUrl,
-                source:t.source,ext:t.ext,lrcUrl:t.lrcUrl,pic:t.pic,album:t.album});
-              savePref('lastTime',Math.floor(a.currentTime));
+              savePrefs({
+                lastTrack:{title:t.title,artist:t.artist,audioUrl:t.audioUrl,
+                  source:t.source,ext:t.ext,lrcUrl:t.lrcUrl,pic:t.pic,album:t.album},
+                lastTime:Math.floor(a.currentTime)
+              });
             }
           }
         };
@@ -1649,6 +1657,7 @@ STORAGE_JS = r"""
     // Keep user data on disk across WebView origins and executable upgrades.
     const durableStorage = {
       values: null,
+      pending: Promise.resolve(),
       request(method, payload){
         const req = new XMLHttpRequest();
         req.open(method, '/api/library', false);
@@ -1681,6 +1690,21 @@ STORAGE_JS = r"""
           showToast('本地数据保存失败，请检查磁盘空间并重试。');
           throw e;
         }
+      },
+      setItemAsync(key, value){
+        this.load();
+        this.values[key] = value;
+        this.pending = this.pending.then(async () => {
+          const response = await fetch('/api/library', {
+            method:'POST',
+            headers:{'X-MusicSquare-Storage':'1','Content-Type':'application/json'},
+            body:JSON.stringify({key,value})
+          });
+          const result = await response.json();
+          if(!response.ok || !result.ok) throw new Error(result.error || 'Library request failed');
+        }).catch(e => {
+          console.error('Preference save failed',e);
+        });
       }
     };
 """
