@@ -1,0 +1,3 @@
+pywebview==6.2.1
+musicdl==2.14.2
+pyinstaller==6.22.3

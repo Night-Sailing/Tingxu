@@ -3,13 +3,16 @@
 # musicdl 的源是运行时按名字构建的，必须显式收集全部子模块，
 # 同时排除它依赖但本程序用不到的大件（av / nodejs / PyQt5 / tkinter）。
 
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
+root = Path(SPECPATH)
+
 a = Analysis(
-    ['C:/Users/Administrator/WorkBuddy/2026-12-08-08-43-31/musicsquare-app/launcher.py'],
+    [str(root / 'launcher.py')],
     pathex=[],
     binaries=[],
-    datas=[('C:/Users/Administrator/WorkBuddy/2026-12-08-08-43-31/musicsquare-app/index-final.html', '.')],
+    datas=[(str(root / 'index-final.html'), '.')],
     hiddenimports=['webview.platforms.edgechromium', 'webview.platforms.winforms']
                   + collect_submodules('musicdl'),
     hookspath=[],
@@ -41,5 +44,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['C:/Users/Administrator/WorkBuddy/2026-12-08-08-43-31/musicsquare-app/icon-custom.ico'],
+    icon=str(root / 'icon-custom.ico'),
 )

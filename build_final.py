@@ -4,7 +4,7 @@
 import re
 from pathlib import Path
 
-BASE = Path(r'C:\Users\Administrator\WorkBuddy\2026-12-08-08-43-31\musicsquare-app')
+BASE = Path(__file__).resolve().parent
 src = (BASE / 'index-netease.html').read_text(encoding='utf-8')
 html = src.split('\n<script>')[0]
 js = re.search(r'<script>(.*?)</script>', src, re.S).group(1)
@@ -967,12 +967,13 @@ EXTRA_JS = r'''
       if(!a)return;
       state.currentTrack=Object.assign({uid:'resume',source:t.source||'netease',
         displayIndex:0,detailsLoaded:true},t);
-      a.src=t.audioUrl;
       const seek=()=>{
-        if(p.lastTime&&a.duration)a.currentTime=Math.min(p.lastTime,a.duration-2);
-        a.removeEventListener('loadedmetadata',seek);
+        if(state.currentTrack.uid==='resume'&&p.lastTime&&a.duration){
+          a.currentTime=Math.min(p.lastTime,Math.max(0,a.duration-2));
+        }
       };
-      a.addEventListener('loadedmetadata',seek);
+      a.addEventListener('loadedmetadata',seek,{once:true});
+      a.src=playbackUrl(state.currentTrack);
       const title=$('track-title'),artist=$('track-artist');
       if(title)title.textContent=t.title||'';
       if(artist)artist.textContent=t.artist||'';
@@ -1068,22 +1069,13 @@ EXTRA_JS = r'''
       const orig=getInterleavedSearchList;
       getInterleavedSearchList=function(){return dedupeSearchList(orig());};
     }
-    let playTrackWrapped=false;
-    function wrapPlayTrack(){
-      // 所有外部直链统一改走本地 /api/stream：修正 MIME、补 Referer、落本地缓存
-      if(playTrackWrapped)return;
-      playTrackWrapped=true;
-      const orig=playTrack;
-      playTrack=function(track, context){
-        if(track&&track.audioUrl&&/^https?:\/\//i.test(track.audioUrl)){
-          const ext=(track.ext||(/flac/i.test(track.audioUrl)?'flac':'mp3')).toLowerCase();
-          track.rawUrl=track.audioUrl;
-          track.ext=ext;
-          track.audioUrl='/api/stream?u='+encodeURIComponent(track.rawUrl)+
-            '&src='+encodeURIComponent(track.source||'netease')+'&ext='+encodeURIComponent(ext);
-        }
-        return orig(track, context);
-      };
+    let playRequest=0;
+    function playbackUrl(track){
+      const url=track.audioUrl;
+      if(!/^https?:\/\//i.test(url))return url;
+      const match=url.match(/\.(flac|m4a|aac|ogg|oga|opus|wav|mp3)(?=[?#]|$)/i);
+      const ext=match?match[1].toLowerCase():(track.ext||'mp3');
+      return '/api/stream?'+new URLSearchParams({u:url,src:track.source||'netease',ext});
     }
     // 播到三分之一就把下一首悄悄下好，切歌时不会再等
     let prefetchMark='';
@@ -1441,7 +1433,6 @@ EXTRA_JS = r'''
       hookPrefsSave();
       wrapInterleave();
       wrapSearchAll();
-      wrapPlayTrack();
       hookPrefetch();
       installIcons();
       // 搜索结果行补「＋ 加到歌单」按钮（原渲染函数不动，用观察器补）
@@ -1546,9 +1537,10 @@ EXTRA_JS = r'''
         });
         audio.addEventListener('error',async()=>{
           const t=state.currentTrack;
-          if(!t||!t.title)return;
+          if(!t||!t.title||!audio.currentSrc)return;
           if(audio.dataset.fallingBack==='1')return;
           audio.dataset.fallingBack='1';
+          const request=playRequest;
           const tried=(audio.dataset.fallbackTried||'').split(',').filter(Boolean);
           if(t.source&&tried.indexOf(t.source)<0)tried.push(t.source);
           audio.dataset.fallbackTried=tried.join(',');
@@ -1557,15 +1549,18 @@ EXTRA_JS = r'''
             const res=await fetch('/api/fallback?title='+encodeURIComponent(t.title)+
               '&artist='+encodeURIComponent(t.artist||'')+'&tried='+tried.join(','));
             const d=await res.json();
+            if(request!==playRequest)return;
             if(d.ok&&d.track&&d.track.streamUrl){
               t.audioUrl=d.track.streamUrl;
               audio.src=d.track.streamUrl;
               await audio.play();
+              if(request!==playRequest)return;
               showToast('已切换到 '+d.track.source+' 音源：'+t.title);
               audio.dataset.fallingBack='0';
               return;
             }
           }catch(e){}
+          if(request!==playRequest)return;
           audio.dataset.fallingBack='0';
           // 所有渠道都取不到：提示并自动跳下一首，最多连续跳 5 首，避免整单死循环
           const list=getActiveList();
@@ -1618,6 +1613,26 @@ NEW_DL = """    function handleDownloadCurrent(){
       downloadBatch([tr]);
     }"""
 js = js.replace(OLD_DL, NEW_DL, 1)
+
+# Resolve the final audio URL after a source's details request has completed.
+track_start = '      state.currentTrack=track;\n      state.playContext=context||state.playContext;'
+assert track_start in js
+js = js.replace(track_start, """      const request=++playRequest;
+      dom.audio.pause();
+      dom.audio.removeAttribute('src');
+      dom.audio.load();
+      dom.audio.dataset.fallingBack='0';
+      dom.audio.dataset.fallbackTried='';
+""" + track_start, 1)
+assert '        dom.audio.src=track.audioUrl;' in js
+js = js.replace('        dom.audio.src=track.audioUrl;', '        dom.audio.src=playbackUrl(track);', 1)
+js = js.replace('        await ensureTrackDetails(track);\n        applyUI();',
+                '        await ensureTrackDetails(track);\n        if(request!==playRequest)return;\n        applyUI();', 1)
+js = js.replace('        await dom.audio.play();\n        state.isPlaying=true;',
+                '        await dom.audio.play();\n        if(request!==playRequest)return;\n        state.isPlaying=true;', 1)
+js = js.replace("      }catch(e){\n        console.error(e);\n        showToast(t('toastPlayError'));",
+                "      }catch(e){\n        if(request!==playRequest)return;\n"
+                "        console.error(e);\n        showToast(t('toastPlayError'));", 1)
 
 # 每源默认取 30 首（原默认 10 首，四个源去重后只剩十几首，搜歌手明显不够用）
 html = html.replace(

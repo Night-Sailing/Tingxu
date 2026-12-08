@@ -3,7 +3,7 @@
 - 本地 HTTP 服务提供页面、歌单代理、搜索、播放流代理
 - 引擎一：第三方 meting 接口（快，网易云 / JOOX 稳定）
 - 引擎二：musicdl 2.14.2（慢，多源兜底，含 QQ / 酷我 / 咪咕 / 千千）
-- 播放统一走 /api/stream，透传 Range、修正 MIME、补 Referer
+- 播放统一走 /api/stream，完整下载后从缓存响应 Range
 '''
 import functools
 import hashlib
@@ -403,12 +403,21 @@ def artist_tracks(name, limit=200):
 CACHE_ROOT = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
                           'MusicPlayerDesktop', 'cache')
 CACHE_LIMIT_BYTES = 1024 * 1024 * 1024  # 1 GB
+_PREFETCH_LOCK = threading.Lock()
+_PREFETCH_JOBS = {}
 
 
 def cache_path(url):
     """按地址哈希落到本地文件。地址里的时间戳会变，所以哈希的是完整地址。"""
-    digest = hashlib.md5(url.encode('utf-8')).hexdigest()
+    digest = hashlib.md5(('complete-v1:' + url).encode('utf-8')).hexdigest()
     return os.path.join(CACHE_ROOT, digest[:2], digest + '.bin')
+
+
+def cache_ready(path):
+    try:
+        return os.path.getsize(path) > 0
+    except FileNotFoundError:
+        return False
 
 
 def cache_prune():
@@ -417,6 +426,8 @@ def cache_prune():
         files = []
         for root, _dirs, names in os.walk(CACHE_ROOT):
             for name in names:
+                if not name.endswith('.bin'):
+                    continue
                 p = os.path.join(root, name)
                 try:
                     st = os.stat(p)
@@ -437,42 +448,6 @@ def cache_prune():
                 break
     except Exception:
         pass
-
-
-def cache_fetch(url, src, ext, path):
-    """回源下载并落缓存。返回是否完整拿到。"""
-    headers = {'User-Agent': UA}
-    referer = REFERER_BY_SOURCE.get(src)
-    if referer:
-        headers['Referer'] = referer
-    partial = path + '.part'
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            ctype = (resp.headers.get('Content-Type') or '').lower()
-            with open(partial, 'wb') as fh:
-                first = True
-                while True:
-                    chunk = resp.read(128 * 1024)
-                    if not chunk:
-                        break
-                    if first:
-                        first = False
-                        if ctype.startswith('text/') and b'<' in chunk[:64]:
-                            raise ValueError('upstream returned html')
-                    fh.write(chunk)
-        if os.path.getsize(partial) < 8192:
-            raise ValueError('upstream too small')
-        os.replace(partial, path)
-        return True
-    except Exception as exc:
-        print('cache fetch failed:', str(exc)[:120])
-        try:
-            os.remove(partial)
-        except Exception:
-            pass
-        return False
 
 
 # ------------------------------------------------------------- 批量下载
@@ -564,15 +539,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """从本地缓存文件直接应答，支持 Range。"""
         size = os.path.getsize(path)
         start, end = 0, size - 1
-        rng = self.headers.get('Range')
-        if rng:
-            match = re.match(r'bytes=(\d*)-(\d*)', rng.strip())
-            if match:
-                if match.group(1):
-                    start = int(match.group(1))
-                if match.group(2):
-                    end = min(int(match.group(2)), size - 1)
-        if start >= size:
+        match = re.fullmatch(r'bytes=([0-9]{0,20})-([0-9]{0,20})',
+                             self.headers.get('Range', '').strip())
+        if match and any(match.groups()):
+            first, last = match.groups()
+            if first:
+                start = int(first)
+                if last:
+                    end = min(end, int(last))
+            elif int(last) > 0:
+                start = max(0, size - int(last))
+            else:
+                start = size
+        else:
+            match = None
+        if start > end:
             self.send_response(416)
             self.send_header('Content-Range', 'bytes */%d' % size)
             self.send_header('Content-Length', '0')
@@ -580,11 +561,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         length = end - start + 1
         mime = MIME_BY_EXT.get((ext or '').lower(), 'audio/mpeg')
-        self.send_response(206 if rng else 200)
+        self.send_response(206 if match else 200)
         self.send_header('Content-Type', mime)
         self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Content-Length', str(length))
-        if rng:
+        if match:
             self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
         if download_name:
             self.send_header('Content-Disposition',
@@ -612,112 +593,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
 
         path = cache_path(target)
-        cached_ok = os.path.exists(path) and os.path.getsize(path) > 8192
-        if cached_ok:
+        # 播放请求和后台预取共用同一个下载任务，避免重复回源或退回不稳定的流式播放。
+        if prefetch_to_cache(target, src, path):
             self._serve_cache(path, ext, download_name)
             return
 
-        # 没缓存：先把整首下完再从本地文件喂给播放器。
-        # 本地读取支持任意 Range，不会再出现「播到一半断一下再续」的情况。
-        rng = self.headers.get('Range')
-        open_ended = (not rng) or bool(re.match(r'bytes=0-$', (rng or '').strip()))
-        if open_ended and prefetch_to_cache(target, src, path):
-            self._serve_cache(path, ext, download_name)
-            return
-
-        # 预取超预算（源太慢）才回退到边下边播
-        headers = {'User-Agent': UA}
-        referer = REFERER_BY_SOURCE.get(src)
-        if referer:
-            headers['Referer'] = referer
-        range_header = self.headers.get('Range')
-        if range_header:
-            headers['Range'] = range_header
-        try:
-            req = urllib.request.Request(target, headers=headers)
-            resp = urllib.request.urlopen(req, timeout=30)
-        except Exception as exc:
-            body = ('stream failed: ' + str(exc)[:160]).encode('utf-8')
-            self.send_response(502)
-            self.send_header('Content-Type', 'text/plain; charset=utf-8')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-
-        status = getattr(resp, 'status', 200)
-        mime = MIME_BY_EXT.get((ext or '').lower())
-        if not mime:
-            upstream = (resp.headers.get('Content-Type') or '').lower()
-            mime = upstream if upstream.startswith('audio') else 'audio/mpeg'
-
-        total_len = resp.headers.get('Content-Length')
-        self.send_response(206 if status == 206 else 200)
-        self.send_header('Content-Type', mime)
-        self.send_header('Accept-Ranges', 'bytes')
-        for header in ('Content-Range', 'Content-Length'):
-            value = resp.headers.get(header)
-            if value:
-                self.send_header(header, value)
-        if download_name:
-            self.send_header('Content-Disposition',
-                             "attachment; filename*=UTF-8''" + urllib.parse.quote(download_name))
-        if not total_len:
-            # 上游是分块传输，HTTP/1.1 下必须显式断开，否则浏览器会一直等
-            self.send_header('Connection', 'close')
-            self.close_connection = True
+        body = b'Audio download failed; playback was not started.'
+        self.send_response(502)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-
-        # 只有从头开始的整段请求才落缓存，拖动进度条产生的分段请求不写
-        want_cache = status != 206 and not range_header
-        cache_fh = None
-        cache_tmp = path + '.part'
-        if want_cache:
-            try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                cache_fh = open(cache_tmp, 'wb')
-            except Exception:
-                cache_fh = None
-
-        written = 0
-        broken = False
-        try:
-            while True:
-                chunk = resp.read(128 * 1024)
-                if not chunk:
-                    break
-                if written == 0 and chunk[:64].lstrip().startswith(b'<'):
-                    broken = True
-                    break
-                self.wfile.write(chunk)
-                written += len(chunk)
-                if cache_fh:
-                    cache_fh.write(chunk)
-        except Exception:
-            broken = True
-        finally:
-            try:
-                resp.close()
-            except Exception:
-                pass
-            if cache_fh:
-                try:
-                    cache_fh.close()
-                except Exception:
-                    pass
-                if not broken and written > 8192:
-                    try:
-                        os.replace(cache_tmp, path)
-                        cache_prune()
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        os.remove(cache_tmp)
-                    except Exception:
-                        pass
-        if broken:
-            self.close_connection = True
+        self.wfile.write(body)
+        return
 
     def do_GET(self):
         parsed, param = self._params()
@@ -832,14 +719,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == '/api/prefetch':
             target = param('u')
             src = param('src', 'netease')
-            started = False
-            if target:
-                pp = cache_path(target)
-                if not (os.path.exists(pp) and os.path.getsize(pp) > 8192):
-                    threading.Thread(target=prefetch_to_cache,
-                                     args=(target, src, pp, 30), daemon=True).start()
-                    started = True
-            self._json({'ok': True, 'started': started})
+            ok = bool(target) and prefetch_to_cache(target, src, cache_path(target))
+            self._json({'ok': ok})
             return
 
         if path == '/api/dl_default_dir':
@@ -891,44 +772,67 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._json({'ok': False, 'error': str(exc)[:200]})
 
 
-def prefetch_to_cache(url, src, path, budget=12):
-    """把整首歌下完再播，避免边下边播时中途断流。
+def prefetch_to_cache(url, src, path):
+    """下载完整音频后再播放；并发播放与预取请求共享同一下载任务。"""
+    with _PREFETCH_LOCK:
+        if cache_ready(path):
+            return True
+        job = _PREFETCH_JOBS.get(path)
+        owner = job is None
+        if owner:
+            job = {'done': threading.Event(), 'ok': False}
+            _PREFETCH_JOBS[path] = job
 
-    预算内下不完就放弃，调用方回退到边下边播，不至于让用户一直等。
-    """
+    if not owner:
+        job['done'].wait()
+        return job['ok'] and cache_ready(path)
+
     headers = {'User-Agent': UA}
     referer = REFERER_BY_SOURCE.get(src)
     if referer:
         headers['Referer'] = referer
-    partial = path + '.part'
+    partial = path + '.%d.part' % os.getpid()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        deadline = time.time() + budget
         req = urllib.request.Request(url, headers=headers)
+        deadline = time.monotonic() + 120
         with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200 or resp.headers.get('Content-Range'):
+                raise ValueError('upstream did not return a full response')
             ctype = (resp.headers.get('Content-Type') or '').lower()
+            if ctype.startswith(('text/html', 'application/json', 'application/xhtml+xml')):
+                raise ValueError('upstream returned a non-audio document')
+            content_length = resp.headers.get('Content-Length')
+            received = 0
             with open(partial, 'wb') as fh:
                 while True:
-                    if time.time() > deadline:
-                        raise TimeoutError('prefetch budget exhausted')
-                    chunk = resp.read(256 * 1024)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('audio download deadline exceeded')
+                    chunk = resp.read1(256 * 1024)
                     if not chunk:
                         break
-                    if fh.tell() == 0 and ctype.startswith('text/') and b'<' in chunk[:64]:
-                        raise ValueError('upstream returned html')
+                    if not received and chunk.lstrip().startswith(b'<'):
+                        raise ValueError('upstream returned a markup document')
                     fh.write(chunk)
-        if os.path.getsize(partial) < 8192:
-            raise ValueError('upstream too small')
+                    received += len(chunk)
+                    if received > CACHE_LIMIT_BYTES:
+                        raise ValueError('audio exceeds cache limit')
+        if not received or (content_length is not None and received != int(content_length)):
+            raise ValueError('incomplete audio response')
         os.replace(partial, path)
         cache_prune()
-        return True
+        job['ok'] = True
     except Exception as exc:
         print('prefetch failed:', str(exc)[:100])
         try:
             os.remove(partial)
         except Exception:
             pass
-        return False
+    finally:
+        job['done'].set()
+        with _PREFETCH_LOCK:
+            _PREFETCH_JOBS.pop(path, None)
+    return job['ok']
 
 
 def window_state_path():

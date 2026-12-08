@@ -47,3 +47,20 @@ This GitHub Pages deployment is available at:
   - Player behavior (autoplay, playlist, lyrics panel, etc.)
 
 For more details, check the source files in this repository and adjust the HTML / CSS / JavaScript as needed.
+
+## Windows desktop build
+
+The desktop version uses Python 3.14 and pywebview. From the repository root:
+
+```powershell
+python -m pip install -r requirements.txt
+python build_final.py
+python -m unittest discover -s tests -v
+python -m PyInstaller "音乐播放器-final.spec" --noconfirm
+```
+
+Run `python launcher.py` to start the app from source. The packaged executable is written to `dist/`.
+
+Desktop playback downloads the complete track before serving it from the cache. Concurrent playback and prefetch requests share one download. Once cached, the browser can request byte ranges locally for seeking.
+
+The `main` branch tracks `origin/main` on the D: drive. After verifying each update, commit its source changes and run `git push origin main`.
