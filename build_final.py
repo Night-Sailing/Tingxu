@@ -534,7 +534,7 @@ EXTRA_JS = r'''
       if(!name){showToast('歌单信息缺失，请删掉后重新建');return;}
       showToast('正在重新抓取「'+name+'」的全部歌曲⋯⋯');
       try{
-        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=100');
+        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=200');
         const data=await res.json();
         if(!data.ok||!data.items||!data.items.length){showToast('抓取失败，请稍后重试');return;}
         const tracks=data.items.map((t,i)=>apiToLegacy(t,'artist-'+name,i));
@@ -1645,9 +1645,61 @@ js = js.replace('perSourceCurrentLimit:{netease:10, qq:10, kuwo:10, joox:10},',
                 'perSourceCurrentLimit:{netease:30, qq:30, kuwo:30, joox:30},', 1)
 assert 'perSourceLimit:30' in js, 'perSourceLimit 替换失败'
 
+STORAGE_JS = r"""
+    // Keep user data on disk across WebView origins and executable upgrades.
+    const durableStorage = {
+      values: null,
+      request(method, payload){
+        const req = new XMLHttpRequest();
+        req.open(method, '/api/library', false);
+        req.setRequestHeader('X-MusicSquare-Storage', '1');
+        if(payload) req.setRequestHeader('Content-Type', 'application/json');
+        req.send(payload ? JSON.stringify(payload) : null);
+        const result = JSON.parse(req.responseText);
+        if(req.status !== 200 || !result.ok) throw new Error(result.error || 'Library request failed');
+        return result;
+      },
+      load(){
+        if(this.values !== null) return;
+        this.values = this.request('GET').values;
+      },
+      getItem(key){
+        this.load();
+        if(Object.prototype.hasOwnProperty.call(this.values, key)) return this.values[key];
+        let legacy = null;
+        try{ legacy = window.localStorage.getItem(key); }catch(e){}
+        if(legacy !== null) this.setItem(key, legacy);
+        return legacy;
+      },
+      setItem(key, value){
+        try{
+          this.load();
+          this.request('POST', {key, value});
+          this.values[key] = value;
+        }catch(e){
+          console.error('Library save failed', e);
+          showToast('本地数据保存失败，请检查磁盘空间并重试。');
+          throw e;
+        }
+      }
+    };
+"""
+# Use disk-backed storage for every existing user-data key in the desktop build.
 needle = "    document.addEventListener('DOMContentLoaded',init);"
 assert needle in js
 js = js.replace(needle, EXTRA_JS + '\n' + needle, 1)
+js = js.replace('localStorage.getItem(', 'durableStorage.getItem(')
+js = js.replace('localStorage.setItem(', 'durableStorage.setItem(')
+js = js.replace(needle, STORAGE_JS + '\n' + needle, 1)
+js = js.replace('      setupDOM();\n', '''      setupDOM();
+      try{
+        durableStorage.load();
+      }catch(e){
+        console.error('Library load failed', e);
+        showToast('本地收藏数据读取失败，请检查数据文件后重新打开播放器。');
+        return;
+      }
+''', 1)
 assert '      setupCustomFeatures();\n' in js
 js = js.replace('      setupCustomFeatures();\n', '      setupCustomFeatures();\n      setupHomeNav();\n', 1)
 

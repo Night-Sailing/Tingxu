@@ -63,4 +63,6 @@ Run `python launcher.py` to start the app from source. The packaged executable i
 
 Desktop playback downloads the complete track before serving it from the cache. Concurrent playback and prefetch requests share one download. Once cached, the browser can request byte ranges locally for seeking.
 
+Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\MusicPlayerDesktop\library.json`. This file is independent of the executable and is retained when rebuilding or moving the application.
+
 The `main` branch tracks `origin/main` on the D: drive. After verifying each update, commit its source changes and run `git push origin main`.

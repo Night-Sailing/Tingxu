@@ -736,7 +736,7 @@
     function setLanguage(lang){
       if(lang!=='zh' && lang!=='en') lang='zh';
       state.language=lang;
-      try{localStorage.setItem('music-player-lang',lang);}catch(e){}
+      try{durableStorage.setItem('music-player-lang',lang);}catch(e){}
       document.querySelectorAll('.lang-btn').forEach(btn=>{
         btn.classList.toggle('active',btn.dataset.lang===lang);
       });
@@ -830,7 +830,7 @@
 
     function saveLibraryToStorage(){
       try{
-        localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(getLibrarySnapshot()));
+        durableStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(getLibrarySnapshot()));
       }catch(e){
         console.warn('save library failed', e);
       }
@@ -846,7 +846,7 @@
 
     function loadLibraryFromStorage(){
       try{
-        const raw=localStorage.getItem(LIBRARY_STORAGE_KEY);
+        const raw=durableStorage.getItem(LIBRARY_STORAGE_KEY);
         if(!raw) return;
         const data=JSON.parse(raw);
         state.favorites=Array.isArray(data.favorites)
@@ -2403,9 +2403,16 @@
 
     function init(){
       setupDOM();
+      try{
+        durableStorage.load();
+      }catch(e){
+        console.error('Library load failed', e);
+        showToast('本地收藏数据读取失败，请检查数据文件后重新打开播放器。');
+        return;
+      }
       setupCustomFeatures();
       setupHomeNav();
-      try{const lg=localStorage.getItem('music-player-lang'); if(lg)state.language=lg;}catch(e){}
+      try{const lg=durableStorage.getItem('music-player-lang'); if(lg)state.language=lg;}catch(e){}
       loadLibraryFromStorage();
       setupEvents();
       setLanguage(state.language);
@@ -2765,7 +2772,7 @@
       if(!name){showToast('歌单信息缺失，请删掉后重新建');return;}
       showToast('正在重新抓取「'+name+'」的全部歌曲⋯⋯');
       try{
-        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=100');
+        const res=await fetch('/api/artist?name='+encodeURIComponent(name)+'&limit=200');
         const data=await res.json();
         if(!data.ok||!data.items||!data.items.length){showToast('抓取失败，请稍后重试');return;}
         const tracks=data.items.map((t,i)=>apiToLegacy(t,'artist-'+name,i));
@@ -2778,11 +2785,11 @@
       }
     }
     function loadFavPlaylists(){
-      try{const raw=localStorage.getItem(FAV_KEY);favPlaylists=raw?JSON.parse(raw)||[]:[];}
+      try{const raw=durableStorage.getItem(FAV_KEY);favPlaylists=raw?JSON.parse(raw)||[]:[];}
       catch(e){favPlaylists=[];}
     }
     function saveFavPlaylists(){
-      try{localStorage.setItem(FAV_KEY,JSON.stringify(favPlaylists));}catch(e){}
+      try{durableStorage.setItem(FAV_KEY,JSON.stringify(favPlaylists));}catch(e){}
     }
     function isFavPlaylist(p){
       return favPlaylists.some(x=>String(x.id)===String(p.id)&&x.source===(p.source||'netease'));
@@ -2829,13 +2836,13 @@
     // ================= 我的歌单（自建） =================
     function loadUserLists(){
       try{
-        const raw=localStorage.getItem(USERLIST_KEY);
+        const raw=durableStorage.getItem(USERLIST_KEY);
         userLists=raw?JSON.parse(raw)||[]:[];
         if(!Array.isArray(userLists))userLists=[];
       }catch(e){userLists=[];}
     }
     function saveUserLists(){
-      try{localStorage.setItem(USERLIST_KEY,JSON.stringify(userLists));}catch(e){showToast('保存失败：本地空间不足');}
+      try{durableStorage.setItem(USERLIST_KEY,JSON.stringify(userLists));}catch(e){showToast('保存失败：本地空间不足');}
     }
     function addUserListNav(){
       const side=document.querySelector('.nc-side');
@@ -3019,7 +3026,7 @@
     }
     // ================= 下载 =================
     const DL_DIR_KEY='music-player-dl-dir';
-    function dlDir(){return (localStorage.getItem(DL_DIR_KEY)||'D:\\音乐下载').trim()||'D:\\音乐下载';}
+    function dlDir(){return (durableStorage.getItem(DL_DIR_KEY)||'D:\\音乐下载').trim()||'D:\\音乐下载';}
     function trackPayload(t){
       const name=((t.artist?t.artist+' - ':'')+(t.title||'music')).replace(/[\\/:*?"<>|]/g,'_');
       return {
@@ -3081,7 +3088,7 @@
       input.addEventListener('change',()=>{
         const v=(input.value||'').trim()||'D:\\音乐下载';
         input.value=v;
-        try{localStorage.setItem(DL_DIR_KEY,v);}catch(e){}
+        try{durableStorage.setItem(DL_DIR_KEY,v);}catch(e){}
         showToast('下载目录已设为：'+v);
       });
       row.appendChild(label); row.appendChild(input);
@@ -3149,10 +3156,10 @@
     // ================= 状态记忆 =================
     const PREF_KEY='music-player-prefs-v1';
     function loadPrefs(){
-      try{return JSON.parse(localStorage.getItem(PREF_KEY)||'{}')||{};}catch(e){return {};}
+      try{return JSON.parse(durableStorage.getItem(PREF_KEY)||'{}')||{};}catch(e){return {};}
     }
     function savePref(key,val){
-      try{const p=loadPrefs();p[key]=val;localStorage.setItem(PREF_KEY,JSON.stringify(p));}catch(e){}
+      try{const p=loadPrefs();p[key]=val;durableStorage.setItem(PREF_KEY,JSON.stringify(p));}catch(e){}
     }
     function applyPrefs(){
       const p=loadPrefs();
@@ -3807,6 +3814,45 @@
       }
       loadHomePlaylists();
     }
+
+
+    // Keep user data on disk across WebView origins and executable upgrades.
+    const durableStorage = {
+      values: null,
+      request(method, payload){
+        const req = new XMLHttpRequest();
+        req.open(method, '/api/library', false);
+        req.setRequestHeader('X-MusicSquare-Storage', '1');
+        if(payload) req.setRequestHeader('Content-Type', 'application/json');
+        req.send(payload ? JSON.stringify(payload) : null);
+        const result = JSON.parse(req.responseText);
+        if(req.status !== 200 || !result.ok) throw new Error(result.error || 'Library request failed');
+        return result;
+      },
+      load(){
+        if(this.values !== null) return;
+        this.values = this.request('GET').values;
+      },
+      getItem(key){
+        this.load();
+        if(Object.prototype.hasOwnProperty.call(this.values, key)) return this.values[key];
+        let legacy = null;
+        try{ legacy = window.localStorage.getItem(key); }catch(e){}
+        if(legacy !== null) this.setItem(key, legacy);
+        return legacy;
+      },
+      setItem(key, value){
+        try{
+          this.load();
+          this.request('POST', {key, value});
+          this.values[key] = value;
+        }catch(e){
+          console.error('Library save failed', e);
+          showToast('本地数据保存失败，请检查磁盘空间并重试。');
+          throw e;
+        }
+      }
+    };
 
     document.addEventListener('DOMContentLoaded',init);
   })();

@@ -15,6 +15,7 @@ import re
 import shutil
 import socketserver
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -512,6 +513,66 @@ def run_download_task(task_id, tracks, target_dir):
 
 # --------------------------------------------------------------- HTTP 服务
 
+LIBRARY_KEYS = frozenset({
+    'music-player-library-v1', 'music-player-favorite-playlists-v1',
+    'music-player-userlists-v1', 'music-player-prefs-v1',
+    'music-player-lang', 'music-player-dl-dir',
+})
+LIBRARY_LOCK = threading.Lock()
+
+
+def library_path():
+    return os.path.join(os.path.dirname(window_state_path()), 'library.json')
+
+
+def read_library():
+    try:
+        with open(library_path(), encoding='utf-8') as file:
+            values = json.load(file)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(values, dict) or any(
+        key not in LIBRARY_KEYS or not isinstance(value, str)
+        for key, value in values.items()
+    ):
+        raise ValueError('Invalid library file')
+    return values
+
+
+def save_library_value(key, value):
+    if key not in LIBRARY_KEYS or not isinstance(value, str):
+        raise ValueError('Invalid library entry')
+    if key.endswith('-v1'):
+        obj = json.loads(value)
+        expected = list if key in {
+            'music-player-favorite-playlists-v1', 'music-player-userlists-v1'
+        } else dict
+        if not isinstance(obj, expected):
+            raise ValueError('Invalid library value')
+    with LIBRARY_LOCK:
+        values = read_library()
+        values[key] = value
+        path = library_path()
+        directory = os.path.dirname(path)
+        os.makedirs(directory, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                                         dir=directory, delete=False) as file:
+            temporary = file.name
+            try:
+                json.dump(values, file, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            except Exception:
+                file.close()
+                os.unlink(temporary)
+                raise
+        try:
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -522,6 +583,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -609,6 +671,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed, param = self._params()
         path = parsed.path
+
+        if path == '/api/library':
+            if self.headers.get('X-MusicSquare-Storage') != '1':
+                self._json({'ok': False}, 403)
+                return
+            try:
+                with LIBRARY_LOCK:
+                    values = read_library()
+                self._json({'ok': True, 'values': values})
+            except (OSError, ValueError) as exc:
+                self._json({'ok': False, 'error': str(exc)}, 500)
+            return
 
         if path == '/api/playlists':
             try:
@@ -746,6 +820,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed, param = self._params()
+        if parsed.path == '/api/library':
+            if (self.headers.get('X-MusicSquare-Storage') != '1'
+                    or self.headers.get('Origin') != 'http://' + self.headers.get('Host', '')):
+                self._json({'ok': False}, 403)
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 32 * 1024 * 1024:
+                    self._json({'ok': False, 'error': 'Invalid library size'}, 413)
+                    return
+                payload = json.loads(self.rfile.read(length).decode('utf-8'))
+                save_library_value(payload['key'], payload['value'])
+                self._json({'ok': True})
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self._json({'ok': False, 'error': str(exc)}, 500)
+            return
         if parsed.path != '/api/dl_batch':
             self.send_response(404)
             self.send_header('Content-Length', '0')
