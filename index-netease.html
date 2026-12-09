@@ -563,7 +563,7 @@
       if(!track) return null;
       const keys=[
         'uid','source','displayIndex','keyword','songid','songMid','qqId','qqSearchKey','qqIndex',
-        'jooxIndex','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
+        'jooxIndex','kuwoIndex','playFailures','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
         'quality','qualityLabel','qqQualityText','jooxQualityText','pay'
       ];
       const out={};
@@ -783,7 +783,7 @@
     // ===================== 各平台搜索 =====================
 
     // 网易云搜索：qijieya meting search
-    async function searchNetease(kw, page, num){
+    async function searchNetease(kw, page, num, target=state){
       const requestLimit=Math.max(1,page||1)*Math.max(1,num||10);
       const url=`https://api.qijieya.cn/meting/?type=search&id=${encodeURIComponent(kw)}&limit=${encodeURIComponent(requestLimit)}&server=netease`;
       let added=0;
@@ -799,14 +799,14 @@
       }
 
       try{
-        const res=await fetch(url);
+        const res=await fetch(url, {signal:target.signal});
         const json=await res.json();
         if(!Array.isArray(json))return 0;
 
         json.forEach((it, idx)=>{
           const songId = pickQueryParam(it.url, 'id') || `${kw}-${idx+1}`;
           const uid=`netease-${songId}`;
-          if(state.trackMap.has(uid))return;
+          if(target.trackMap.has(uid))return;
 
           const track={
             uid,
@@ -828,8 +828,8 @@
             quality:null,
             qualityLabel:null
           };
-          state.trackMap.set(uid,track);
-          state.searchResults.push(track);
+          target.trackMap.set(uid,track);
+          target.searchResults.push(track);
           added++;
         });
 
@@ -838,7 +838,7 @@
     }
 
     // QQ 搜索：使用 tang 的 QQ 音乐搜索 API（只拿列表，不拿 url）
-    async function searchQQ(kw, limit) {
+    async function searchQQ(kw, limit, target=state) {
     // 新接口：返回直接是数组（或有些情况下可能包一层 data，下面做了兼容）
     const url =
         `https://tang.api.s01s.cn/music_open_api.php` +
@@ -848,7 +848,7 @@
     let added = 0;
 
     try {
-        const res = await fetch(url);
+        const res = await fetch(url, {signal:target.signal});
         const json = await res.json();
 
         // 兼容：既支持直接数组，也支持 { data: [...] } 这种包装
@@ -864,7 +864,7 @@
         if (!mid) return;
 
         const uid = `qq-${mid}`;
-        if (state.trackMap.has(uid)) return;
+        if (target.trackMap.has(uid)) return;
 
         const indexInList = idx + 1; // 1-based：作为 qqIndex / displayIndex
 
@@ -908,8 +908,8 @@
             pay: it.pay || null
         };
 
-        state.trackMap.set(uid, track);
-        state.searchResults.push(track);
+        target.trackMap.set(uid, track);
+        target.searchResults.push(track);
         added++;
         });
     } catch (e) {
@@ -920,11 +920,11 @@
     }
 
     // 酷我搜索：OIAPI
-    async function searchKuwo(kw, limit){
+    async function searchKuwo(kw, limit, target=state){
       const url=`https://oiapi.net/api/Kuwo?msg=${encodeURIComponent(kw)}&page=1&limit=${encodeURIComponent(limit)}`;
       let added=0;
       try{
-        const res=await fetch(url);
+        const res=await fetch(url, {signal:target.signal});
         const json=await res.json();
         const data=Array.isArray(json?.data) ? json.data : [];
         if(!data.length) return 0;
@@ -934,12 +934,13 @@
           if(!rid)return;
 
           const uid=`kuwo-${rid}`;
-          if(state.trackMap.has(uid))return;
+          if(target.trackMap.has(uid))return;
 
           const track={
             uid,
             source:'kuwo',
             displayIndex:idx+1,
+            kuwoIndex:idx+1,
             keyword:kw,
             songid:rid,
 
@@ -956,8 +957,8 @@
             qualityLabel:null
           };
 
-          state.trackMap.set(uid,track);
-          state.searchResults.push(track);
+          target.trackMap.set(uid,track);
+          target.searchResults.push(track);
           added++;
         });
       }catch(e){
@@ -970,18 +971,18 @@
     const JOOX_BR = 4;
 
     // JOOX 搜索
-    async function searchJoox(kw, limit){
+    async function searchJoox(kw, limit, target=state){
       const url=`https://apicx.asia/api/joox_music?msg=${encodeURIComponent(kw)}&token=${encodeURIComponent(JOOX_TOKEN)}&br=${encodeURIComponent(JOOX_BR)}`;
       let added=0;
       try{
-        const res=await fetch(url);
+        const res=await fetch(url, {signal:target.signal});
         const json=await res.json();
         const songs=json && json.code===200 && json.data && Array.isArray(json.data.songs) ? json.data.songs : [];
         songs.slice(0, limit || songs.length).forEach((it, idx)=>{
           const songMid=it.songmid || '';
           const songId=it['歌曲ID'] || songMid || (idx+1);
           const uid=`joox-${songMid || songId}`;
-          if(state.trackMap.has(uid))return;
+          if(target.trackMap.has(uid))return;
 
           const track={
             uid,
@@ -1005,8 +1006,8 @@
             qualityLabel:null
           };
 
-          state.trackMap.set(uid,track);
-          state.searchResults.push(track);
+          target.trackMap.set(uid,track);
+          target.searchResults.push(track);
           added++;
         });
       }catch(e){
@@ -1200,7 +1201,7 @@
     }
 
     async function fetchKuwoDetails(track){
-      const n=track.displayIndex || 1;
+      const n=track.kuwoIndex || track.displayIndex || 1;
       const api=`https://oiapi.net/api/Kuwo?msg=${encodeURIComponent(track.keyword)}&n=${encodeURIComponent(n)}&br=1`;
       const res=await fetch(api);
       const j=await res.json();

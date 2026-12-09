@@ -743,28 +743,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == '/api/fallback':
             title = param('title').strip()
             artist = param('artist').strip()
-            tried = [s for s in param('tried').split(',') if s]
-            if not title:
-                self._json({'ok': False, 'error': 'no title'})
+            source = param('source')
+            if not title or source not in MDL_CLASS:
+                self._json({'ok': False, 'error': 'invalid title or source'})
                 return
+
+            def credits(value):
+                return {norm(part) for part in re.split(r'[/／、,，;；|&＆]', value) if norm(part)}
+
             keyword = (title + ' ' + artist).strip()
-            pool = [s for s in ('netease', 'qq', 'kuwo', 'migu', 'qianqian') if s not in tried]
-            track = None
-            if 'netease' in pool:
-                rows = meting_search_retry(keyword, 'netease', limit=3, tries=1)
-                if rows:
-                    track = rows[0]
+            artists = credits(artist)
+
+            def matches(row):
+                return (norm(row.get('title')) == norm(title)
+                        and (not artists or artists & credits(row.get('artist') or '')))
+
+            rows = meting_search_retry(keyword, source, limit=5, tries=1) if source == 'netease' else []
+            track = next((row for row in rows if matches(row)), None)
             if not track:
-                # 逐源单首试：musicdl 每首都要测多个解析器，一次搜太多首会拖到几十秒
-                for src in [s for s in pool if s in MDL_CLASS][:3]:
-                    rows = mdl_tracks(keyword, [src], size=1)
-                    if rows:
-                        track = rows[0]
-                        break
-            if track:
-                self._json({'ok': True, 'track': track, 'engine': 'auto'})
-            else:
-                self._json({'ok': False, 'error': 'no playable source'})
+                track = next((row for row in mdl_tracks(keyword, [source]) if matches(row)), None)
+            self._json({'ok': bool(track), 'track': track})
             return
 
         if path == '/api/artist':
