@@ -65,4 +65,16 @@ Desktop playback downloads the complete track before serving it from the cache. 
 
 Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\MusicPlayerDesktop\library.json`. This file is independent of the executable and is retained when rebuilding or moving the application.
 
+## 手机播放
+
+MusicSquare 的手机网关独立于桌面窗口运行。手机连上 Tailscale 后，在 Ever Play 中打开原来的 Navidrome / Subsonic 服务器并刷新歌单。搜索和播放使用 MusicSquare 的音源。桌面自建歌单和收藏歌单可在手机上读取，播放进度由各端自行保存。
+
+在 Windows 上可以用以下命令启动。将 Tailscale IP 和旧网关配置路径替换为本机的值。
+
+```powershell
+python mobile_gateway.py --host TAILSCALE_IPV4 --port 4533 --config "PATH_TO_OLD_GATEWAY\config.json"
+```
+
+配置文件提供现有的登录账号。网关也会读取与配置文件同目录的旧 `library.json`，保留原有歌单和当前的「每日推荐」内容。旧推荐任务由旧网关负责。新网关通过 MusicSquare 按歌名和歌手匹配旧歌单里的曲目。
+
 The `main` branch tracks `origin/main` on the D: drive. After verifying each update, commit its source changes and run `git push origin main`.

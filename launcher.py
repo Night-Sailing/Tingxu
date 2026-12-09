@@ -630,6 +630,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Content-Disposition',
                              "attachment; filename*=UTF-8''" + urllib.parse.quote(download_name))
         self.end_headers()
+        if self.command == 'HEAD':
+            return
         try:
             with open(path, 'rb') as fh:
                 fh.seek(start)
