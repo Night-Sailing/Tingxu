@@ -3622,7 +3622,7 @@
         const pic=it.pic||('https://api.qijieya.cn/meting/?server='+source+'&type=pic&id='+encodeURIComponent(it.songid||''));
         return {
           uid:prefix+'-'+i, source:source, songid:it.songid,
-          title:it.name||'', artist:it.artist||'', album:it.album||'',
+          title:it.title||it.name||'', artist:it.artist||'', album:it.album||'',
           audioUrl:audioUrl,
           lrcUrl:'https://api.qijieya.cn/meting/?server='+source+'&type=lrc&id='+encodeURIComponent(it.songid||''),
           pic:pic, displayIndex:i, keyword:'', detailsLoaded:true, qualityLabel:''
