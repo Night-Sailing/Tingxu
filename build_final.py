@@ -802,7 +802,7 @@ EXTRA_JS = r'''
     function savePrefs(values){
       try{
         const prefs=Object.assign(loadPrefs(),values);
-        durableStorage.setItemAsync(PREF_KEY,JSON.stringify(prefs));
+        localStorage.setItem(PREF_KEY,JSON.stringify(prefs));
       }catch(e){console.error('Preference save failed',e);}
     }
     function savePref(key,val){
@@ -839,42 +839,38 @@ EXTRA_JS = r'''
       }
       $('limit-select').addEventListener('change',()=>savePref('sourceLimit',state.perSourceLimit));
       const v=$('volume-slider');
-      if(v)v.addEventListener('input',()=>savePref('volume',parseFloat(v.value)));
+      if(v)v.addEventListener('change',()=>savePref('volume',parseFloat(v.value)));
       document.querySelectorAll('.playmode-btn').forEach(b=>{
         b.addEventListener('click',()=>savePref('playMode',b.dataset.mode));
       });
-      const a=$('audio');
-      if(a){
-        let last=0;
-        const tick=()=>{
-          const now=Date.now();
-          if(now-last>4000){
-            last=now;
-            const t=state.currentTrack;
-            if(t&&t.title&&a.currentTime>1){
-              savePrefs({
-                lastTrack:{...serializeTrack(t),audioUrl:t.audioUrl,lrcUrl:t.lrcUrl,
-                  cover:t.cover||t.pic,ext:t.ext,duration:Number.isFinite(a.duration)?a.duration:t.duration},
-                lastTime:Math.floor(a.currentTime)
-              });
-            }
-          }
-        };
-        a.addEventListener('timeupdate',tick);
-        a.addEventListener('pause',tick);
+      let lastSaved=0;
+      dom.audio.addEventListener('timeupdate',()=>{
+        if(!Number.isFinite(dom.audio.duration)||Date.now()-lastSaved<4000)return;
+        lastSaved=Date.now();
+        savePlaybackSession();
+      });
+      for(const event of ['pause','seeked']){
+        dom.audio.addEventListener(event,()=>{
+          if(Number.isFinite(dom.audio.duration))savePlaybackSession();
+        });
       }
     }
     function restoreNowPlaying(p){
-      const t=p&&p.lastTrack;
-      if(!t||!t.title)return;
-      const a=$('audio');
-      if(!a)return;
-      state.currentTrack={...t,uid:t.uid||'resume',source:t.source||'netease',
-        displayIndex:0,detailsLoaded:Boolean(t.audioUrl),resumeTime:p.lastTime||0};
-      state.playContext={type:'resume',index:0,tracks:[state.currentTrack],queue:true};
+      const saved=p.queue;
+      const tracks=Array.isArray(saved?.tracks)?saved.tracks.filter(track=>track?.title):[];
+      // Read the old single-track record if no queue has been saved yet.
+      if(!saved&&p.lastTrack?.title)tracks.push(p.lastTrack);
+      if(!tracks.length)return;
+      const index=Number.isInteger(saved?.index)&&tracks[saved.index]?saved.index:0;
+      const track=p.lastTrack?.title?p.lastTrack:tracks[index];
+      state.currentTrack={...tracks[index],...track,uid:track.uid||tracks[index].uid||'resume',
+        source:track.source||tracks[index].source||'netease',
+        detailsLoaded:Boolean(track.audioUrl),resumeTime:Math.max(0,Number(p.lastTime)||0)};
+      state.playContext={type:'queue',index,tracks,next:tracks[saved?.nextIndex]||null,queue:true};
       updateNowPlayingTrack(state.currentTrack);
+      renderQueue();
       renderLyrics();
-      $('resume-position').textContent='上次听到 '+formatTime(p.lastTime||0);
+      $('resume-position').textContent='上次听到 '+formatTime(state.currentTrack.resumeTime);
       $('play-btn').title='继续播放 (Space)';
       $('play-btn').setAttribute('aria-label','继续播放');
       updatePlaybackProgress();
@@ -1584,12 +1580,14 @@ js = js.replace(track_start, """      const run=beginPlayback(track,context||sta
       updatePlaybackProgress();
       $('play-btn').setAttribute('aria-label','播放或暂停');
       $('play-btn').title='播放／暂停 (Space)';
-      renderQueue();""", 1)
+      renderQueue();
+      savePlaybackSession(true);""", 1)
 start = js.index("      try{\n        await ensureTrackDetails(track);", js.index('async function playTrack('))
 end = js.index('      renderMiniSearchList();', start)
 js = js[:start] + """      run.refresh=()=>{
         applyUI();
         queueFailures.delete(trackIdentity(run.original));
+        savePlaybackSession();
         renderQueue();
         state.lyricLines=track.lrc?parseLRC(track.lrc):[];
         renderLyrics();
@@ -1627,7 +1625,6 @@ STORAGE_JS = r"""
     // Keep user data on disk across WebView origins and executable upgrades.
     const durableStorage = {
       values: null,
-      pending: Promise.resolve(),
       request(method, payload){
         const req = new XMLHttpRequest();
         req.open(method, '/api/library', false);
@@ -1660,21 +1657,6 @@ STORAGE_JS = r"""
           showToast('本地数据保存失败，请检查磁盘空间并重试。');
           throw e;
         }
-      },
-      setItemAsync(key, value){
-        this.load();
-        this.values[key] = value;
-        this.pending = this.pending.then(async () => {
-          const response = await fetch('/api/library', {
-            method:'POST',
-            headers:{'X-MusicSquare-Storage':'1','Content-Type':'application/json'},
-            body:JSON.stringify({key,value})
-          });
-          const result = await response.json();
-          if(!response.ok || !result.ok) throw new Error(result.error || 'Library request failed');
-        }).catch(e => {
-          console.error('Preference save failed',e);
-        });
       }
     };
 """
