@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" alt="MusicSquare logo" width="640">
+  <img src="brand.png" alt="听序" width="112">
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@ This GitHub Pages deployment is available at:
 
 For more details, check the source files in this repository and adjust the HTML / CSS / JavaScript as needed.
 
-## Windows desktop build
+## 听序 · Windows desktop build
 
 The desktop version uses Python 3.14 and pywebview. From the repository root:
 

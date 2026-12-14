@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>音乐播放器</title>
+<title>听序</title>
 <style>
 
   *{box-sizing:border-box;margin:0;padding:0;}
@@ -127,7 +127,7 @@
 <canvas id="bg-canvas" style="display:none"></canvas>
 <div class="nc-app">
   <aside class="nc-side">
-    <div class="nc-brand"><div class="nc-brand-mark">♪</div><div>音乐播放器</div></div>
+    <div class="nc-brand"><div class="nc-brand-mark" aria-hidden="true"></div><div>听序</div></div>
     <button type="button" class="nc-nav-item active" data-nav="discover">发现</button>
     <button type="button" class="nc-nav-item" data-nav="list">搜索</button>
     <button type="button" class="nc-nav-item" data-nav="fav">我的音乐</button>
@@ -194,7 +194,7 @@
 
       <div class="nc-detail-pane">
         <div class="nc-cover-box">
-          <img id="cover-img" src="" alt="cover" />
+          <img id="cover-img" alt="专辑封面" />
           <div class="cover-placeholder"><div class="cover-disc"></div><div>搜索并播放一首歌吧</div></div>
         </div>
         <div class="track-tags">
@@ -209,9 +209,15 @@
 
 <footer class="nc-player">
   <div class="nc-player-song">
-    <div id="track-title" class="nc-song-title">暂未选择歌曲</div>
-    <div id="track-artist" class="nc-song-artist"></div>
-    <div id="player-status" class="status-pill" role="status"></div><div id="resume-position"></div>
+    <button id="now-playing-toggle" type="button" aria-label="打开正在播放" aria-expanded="false" aria-controls="now-playing">
+      <span class="now-playing-thumb" aria-hidden="true"><img id="player-thumb" alt="" hidden>♪</span>
+      <span class="now-playing-summary">
+        <span id="track-title" class="nc-song-title">暂未选择歌曲</span>
+        <span id="track-artist" class="nc-song-artist"></span>
+        <span id="player-status" class="status-pill" role="status"></span><span id="resume-position"></span>
+      </span>
+      <span class="now-playing-chevron" aria-hidden="true">⌃</span>
+    </button>
   </div>
   <div class="nc-player-ctrl">
     <div class="nc-ctrl-btns">
@@ -278,7 +284,7 @@
   (function(){
     const translations = {
       zh: {
-        appTitle:"音乐播放器",
+        appTitle:"听序",
         authorLabel:"",
         shortcutHint:"快捷键：Space 播放/暂停 · ←/→ 跳转 · ↑/↓ 音量 · N/P 切歌 · F 收藏 · L 切换歌词效果",
         shortcutPanelTitle:"快捷键说明",
@@ -1362,14 +1368,7 @@
       const wrap=dom.lyricsInner;
       wrap.innerHTML='';
       state.currentLyricIndex=-1;
-      const track=state.currentTrack;
-      const titleLine=document.createElement('div');
-      titleLine.className='lyrics-title-line';
-      if(track){
-        titleLine.textContent=(track.title||'')+(track.artist?' - '+track.artist:'');
-      }
-      wrap.appendChild(titleLine);
-
+      dom.lyricsContainer.scrollTop=0;
       const arr=state.lyricLines;
       if(!arr.length){
         const empty=document.createElement('div');
@@ -1398,15 +1397,14 @@
           return time>=l.time-0.05 && time<nxt.time-0.05;
         });
       }
-      if(idx<0||idx===state.currentLyricIndex)return;
+      if(idx===state.currentLyricIndex)return;
       state.currentLyricIndex=idx;
       const wrap=dom.lyricsInner;
       wrap.querySelectorAll('.lyrics-line.active').forEach(el=>el.classList.remove('active'));
       const act=wrap.querySelector(`.lyrics-line[data-index="${idx}"]`);
       if(act){
         act.classList.add('active');
-        const box=dom.lyricsContainer;
-        box.scrollTo({top:act.offsetTop-box.clientHeight*0.45,behavior:'smooth'});
+        scrollToActiveLyric();
       }
     }
 
@@ -1437,8 +1435,7 @@
       state.playContext=context||state.playContext;
 
       const applyUI=()=>{
-        dom.trackTitle.textContent=track.title||'';
-        dom.trackArtist.textContent=track.artist||'';
+        updateNowPlayingTrack(track);
 
         const sk=track.source;
         const key=sourceLabelKey(sk);
@@ -1460,14 +1457,7 @@
           dom.trackQualityPill.style.display = 'none';
         }
 
-        if(track.cover){
-          dom.coverImg.src=track.cover;
-          dom.coverImg.style.display='block';
-          dom.coverPlaceholder.style.display='none';
-        }else{
-          dom.coverImg.style.display='none';
-          dom.coverPlaceholder.style.display='flex';
-        }
+
       };
 
       dom.playerStatus.textContent=t('playerStatusLoading');
@@ -2118,7 +2108,7 @@
           state.muted=!state.muted;
           dom.audio.muted=state.muted;
         }
-        if(e.key==='/'&&!typing){e.preventDefault();dom.searchInput.focus();dom.searchInput.select();}
+        if(e.key==='/'&&!typing){e.preventDefault();setNowPlaying(false);dom.searchInput.focus();dom.searchInput.select();}
       });
     }
 

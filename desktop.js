@@ -172,12 +172,9 @@
       state.lyricLines=[];
       renderLyrics();
       updateMainFavButton();
-      $('track-title').textContent='暂未选择歌曲';
-      $('track-artist').textContent='';
+      updateNowPlayingTrack(null);
       $('player-status').textContent='';
       $('resume-position').textContent='';
-      $('cover-img').style.display='none';
-      document.querySelector('.cover-placeholder').style.display='flex';
       $('track-source-pill').style.display='none';
       $('track-quality-pill').style.display='none';
     }
@@ -477,6 +474,63 @@
       }
     }
 
+    function updateNowPlayingTrack(track){
+      const title=track?.title||'暂未选择歌曲';
+      const artist=track?.artist||'';
+      dom.trackTitle.textContent=title;
+      dom.trackArtist.textContent=artist;
+      $('now-playing-title').textContent=title;
+      $('now-playing-artist').textContent=artist;
+      const cover=track?.cover||track?.pic;
+      const thumb=$('player-thumb');
+      if(cover){
+        if(dom.coverImg.getAttribute('src')!==cover){
+          dom.coverImg.src=cover;
+          thumb.src=cover;
+          dom.coverImg.style.display='block';
+          dom.coverPlaceholder.style.display='none';
+          thumb.hidden=false;
+        }
+      }else{
+        dom.coverImg.removeAttribute('src');
+        thumb.removeAttribute('src');
+        dom.coverImg.style.display='none';
+        dom.coverPlaceholder.style.display='flex';
+        thumb.hidden=true;
+      }
+    }
+
+    function scrollToActiveLyric(smooth=true){
+      const box=dom.lyricsContainer;
+      const active=dom.lyricsInner.querySelector('.lyrics-line.active');
+      if(!active||!box.clientHeight)return;
+      const top=active.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+      box.scrollTo({top:top-(box.clientHeight-active.offsetHeight)*0.42,
+        behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+    }
+
+    let nowPlayingTrigger=null;
+    function setNowPlaying(open,trigger){
+      const page=$('now-playing');
+      if(open===!page.hidden)return;
+      page.hidden=!open;
+      document.body.classList.toggle('now-playing-open',open);
+      for(const surface of document.querySelectorAll('.nc-side,.nc-main'))surface.inert=open;
+      for(const id of ['now-playing-toggle','lyrics-view-btn']){
+        const button=$(id);
+        button.setAttribute('aria-expanded',String(open));
+      }
+      $('now-playing-toggle').setAttribute('aria-label',open?'收起播放页':'打开正在播放');
+      if(open){
+        nowPlayingTrigger=trigger;
+        $('now-playing-back').focus({preventScroll:true});
+        scrollToActiveLyric(false);
+      }else{
+        (nowPlayingTrigger||$('now-playing-toggle')).focus({preventScroll:true});
+        nowPlayingTrigger=null;
+      }
+    }
+
     let activePanel='';
     function showPanel(name){
       const host=$('desk-panel');
@@ -495,19 +549,30 @@
     }
 
     function setupDesktop(){
-  const playerExtra=document.querySelector('.nc-player-extra');
+      const playerExtra=document.querySelector('.nc-player-extra');
       const queue=action('队列',openQueue,'desk-panel-button');
       queue.id='queue-btn';
       queue.dataset.panelButton='queue';
-      const lyrics=action('歌词',()=>showPanel('lyrics'),'desk-panel-button');
-      lyrics.dataset.panelButton='lyrics';
+      const openPlaying=event=>setNowPlaying($('now-playing').hidden,event.currentTarget);
+      const lyrics=action('歌词',openPlaying,'desk-panel-button');
+      lyrics.id='lyrics-view-btn';
+      lyrics.setAttribute('aria-controls','now-playing');
+      $('now-playing-toggle').addEventListener('click',openPlaying);
+      $('now-playing-back').addEventListener('click',()=>setNowPlaying(false));
+      dom.coverImg.addEventListener('error',()=>{
+        dom.coverImg.style.display='none';
+        dom.coverPlaceholder.style.display='flex';
+      });
+      $('player-thumb').addEventListener('error',event=>{event.currentTarget.hidden=true;});
       const downloads=action('下载',()=>{renderDownloads();showPanel('downloads');},'desk-panel-button');
       downloads.dataset.panelButton='downloads';
       playerExtra.append(lyrics,queue,downloads);
       for(const button of [lyrics,queue,downloads])button.setAttribute('aria-expanded','false');
       $('queue-close').addEventListener('click',()=>showPanel(activePanel));
       document.addEventListener('keydown',event=>{
-        if(event.key==='Escape'&&activePanel)showPanel(activePanel);
+        if(event.key!=='Escape')return;
+        if(activePanel)showPanel(activePanel);
+        else if(!$('now-playing').hidden)setNowPlaying(false);
       });
       document.addEventListener('click',event=>{
         for(const details of document.querySelectorAll('.track-menu[open]')){

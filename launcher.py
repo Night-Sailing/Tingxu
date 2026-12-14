@@ -541,7 +541,9 @@ LIBRARY_LOCK = threading.Lock()
 
 
 def library_path():
-    return os.path.join(os.path.dirname(window_state_path()), 'library.json')
+    base = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
+                        'MusicPlayerDesktop')
+    return os.path.join(base, 'library.json')
 
 
 def read_library():
@@ -968,29 +970,21 @@ def prefetch_to_cache(url, src, path):
     return job['ok']
 
 
-def window_state_path():
-    base = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
-                        'MusicPlayerDesktop')
-    return os.path.join(base, 'window.json')
+def center_startup_window(window):
+    # Before showing, both WinForms bounds and the monitor work area use native pixels.
+    from System.Drawing import Size
+    from System.Windows.Forms import FormStartPosition, Screen
 
-
-def load_window_size():
-    try:
-        with open(window_state_path(), 'r', encoding='utf-8') as fh:
-            data = json.load(fh)
-        return max(900, int(data.get('w', 1280))), max(600, int(data.get('h', 860)))
-    except Exception:
-        return 1280, 860
-
-
-def save_window_size(width, height):
-    try:
-        path = window_state_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as fh:
-            json.dump({'w': int(width), 'h': int(height)}, fh)
-    except Exception:
-        pass
+    form = window.native
+    work_area = Screen.PrimaryScreen.WorkingArea
+    minimum = form.MinimumSize
+    width = min(form.Width, max(work_area.Width - 32, min(minimum.Width, work_area.Width)))
+    height = min(form.Height, max(work_area.Height - 32, min(minimum.Height, work_area.Height)))
+    form.MinimumSize = Size(min(minimum.Width, width), min(minimum.Height, height))
+    form.StartPosition = FormStartPosition.Manual
+    x = work_area.Left + (work_area.Width - width) // 2
+    y = work_area.Top + (work_area.Height - height) // 2
+    form.SetBounds(x, y, width, height)
 
 
 class DesktopDialogs:
@@ -1016,21 +1010,11 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
-    width, height = load_window_size()
-    window = webview.create_window('音乐播放器', 'http://127.0.0.1:%d/index-final.html' % port,
-                                   width=width, height=height, min_size=(900, 600),
+    window = webview.create_window('听序', 'http://127.0.0.1:%d/index-final.html' % port,
+                                   width=1200, height=800, min_size=(900, 600),
                                    js_api=DesktopDialogs())
-
-    def keep_window_size():
-        # 窗口关闭后再读尺寸会抛异常，这里静默退出
-        while True:
-            time.sleep(6)
-            try:
-                save_window_size(window.width, window.height)
-            except Exception:
-                break
-
-    webview.start(keep_window_size, gui='edgechromium')
+    window.events.before_show += center_startup_window
+    webview.start(gui='edgechromium', icon=os.path.join(BASE, 'icon-custom.ico'))
 
 
 if __name__ == '__main__':

@@ -12,7 +12,7 @@ a = Analysis(
     [str(root / 'launcher.py')],
     pathex=[],
     binaries=[],
-    datas=[(str(root / 'index-final.html'), '.')],
+    datas=[(str(root / 'index-final.html'), '.'), (str(root / 'icon-custom.ico'), '.')],
     hiddenimports=['webview.platforms.edgechromium', 'webview.platforms.winforms']
                   + collect_submodules('musicdl'),
     hookspath=[],
@@ -45,4 +45,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(root / 'icon-custom.ico'),
+    version=str(root / 'windows-version.txt'),
 )

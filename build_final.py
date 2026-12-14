@@ -1,6 +1,7 @@
 '''最终版：在原网易云风格页面基础上，修复导航高亮与列表重复 id，
 加入歌单墙、一键换歌单、多平台精选歌单。输出 index-final.html。
 '''
+import base64
 import re
 from pathlib import Path
 
@@ -855,9 +856,8 @@ EXTRA_JS = r'''
       state.currentTrack={...t,uid:t.uid||'resume',source:t.source||'netease',
         displayIndex:0,detailsLoaded:Boolean(t.audioUrl),resumeTime:p.lastTime||0};
       state.playContext={type:'resume',index:0,tracks:[state.currentTrack],queue:true};
-      const title=$('track-title'),artist=$('track-artist');
-      if(title)title.textContent=t.title||'';
-      if(artist)artist.textContent=t.artist||'';
+      updateNowPlayingTrack(state.currentTrack);
+      renderLyrics();
       $('resume-position').textContent='上次听到 '+formatTime(p.lastTime||0);
       $('play-btn').title='继续播放 (Space)';
       $('play-btn').setAttribute('aria-label','继续播放');
@@ -1703,18 +1703,45 @@ html = html.replace('<div id="settings-box" class="nc-box"></div>', '''<div id="
       </div>''', 1)
 html = html.replace('<div id="view-search" class="nc-view">', '''<div id="view-search" class="nc-view">
       <header class="desk-search-heading"><h2>搜索结果</h2><div id="search-actions"></div></header>''', 1)
-pane = re.search(r'<div class="nc-detail-pane">.*?<div class="lyrics-container">.*?</div></div></div>\s*</div>', html, re.S)
+pane = re.search(
+    r'<div class="nc-detail-pane">\s*(?P<cover><div class="nc-cover-box">.*?</div>\s*</div>)'
+    r'\s*(?P<tags><div class="track-tags">.*?</div>)'
+    r'\s*(?P<lyrics><div class="lyrics-container">.*?</div></div></div>)\s*</div>', html, re.S)
 assert pane
-lyrics = pane[0]
 html = html[:pane.start()].rstrip() + html[pane.end():]
 dock = '''<aside id="desk-panel" hidden aria-label="播放面板">
     <button type="button" id="queue-close" class="desk-button" aria-label="关闭播放面板">×</button>
-    <section data-panel="lyrics" hidden><h2>歌词</h2>''' + lyrics + '''</section>
     <section data-panel="queue" hidden><h2>播放队列 <small id="queue-count"></small></h2><div id="queue-items"></div></section>
     <section data-panel="downloads" hidden><h2>下载</h2><div id="download-items"></div></section>
   </aside>
 '''
-html = html.replace('  </main>\n</div>', '  </main>\n'+dock+'</div>', 1)
+now_playing = '''<section id="now-playing" aria-label="正在播放" hidden>
+    <header class="now-playing-header">
+      <button id="now-playing-back" type="button">⌄ <span>收起播放页</span></button>
+    </header>
+    <div class="now-playing-content">
+      <div class="now-playing-album">
+        ''' + pane['cover'] + '''
+        <div class="now-playing-track">
+          <h1 id="now-playing-title">暂未选择歌曲</h1>
+          <p id="now-playing-artist"></p>
+          ''' + pane['tags'] + '''
+        </div>
+      </div>
+      <section class="now-playing-lyrics" aria-labelledby="now-playing-lyrics-title">
+        <h2 id="now-playing-lyrics-title">歌词</h2>
+        ''' + pane['lyrics'] + '''
+      </section>
+    </div>
+  </section>
+'''
+html = html.replace('  </main>\n</div>', '  </main>\n'+dock+now_playing+'</div>', 1)
+html = html.replace('<div>搜索并播放一首歌吧</div>', '<div>暂无封面</div>', 1)
+
+brand_image = 'data:image/png;base64,' + base64.b64encode((BASE / 'brand.png').read_bytes()).decode('ascii')
+html = html.replace('</head>', f'<link rel="icon" href="{brand_image}">\n</head>', 1)
+html = html.replace('<div class="nc-brand-mark" aria-hidden="true"></div>',
+                    f'<img class="nc-brand-mark" src="{brand_image}" alt="">', 1)
 
 target = BASE / 'index-final.html'
 out = html + '\n<script>\n' + js + '\n</script>\n</body>\n</html>\n'
