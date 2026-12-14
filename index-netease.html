@@ -99,9 +99,6 @@
   .nc-play-btn:hover{background:#d93a3a;}
   .nc-progress{display:flex;align-items:center;gap:10px;width:100%;max-width:560px;}
   .progress-time{font-size:11px;color:#999;width:36px;text-align:center;}
-  .progress-bar-wrapper{flex:1;height:4px;background:#e8e8eb;border-radius:2px;position:relative;cursor:pointer;}
-  .progress-bar{height:100%;width:0%;background:#ec4141;border-radius:2px;}
-  .progress-handle{position:absolute;top:-3px;left:0%;width:10px;height:10px;border-radius:50%;background:#ec4141;}
   .nc-player-extra{width:220px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;}
   .volume-slider{width:90px;accent-color:#ec4141;}
   .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50;}
@@ -225,17 +222,17 @@
       <button id="play-btn" class="nc-play-btn" title="播放/暂停 (Space)">▶</button>
       <button id="next-btn" class="nc-icon-btn" title="下一首 (N)">⏭</button>
     </div>
-    <div class="nc-progress">
-      <span id="current-time" class="progress-time">00:00</span>
-      <div id="progress-bar-wrapper" class="progress-bar-wrapper"><div id="progress-bar" class="progress-bar"></div><div id="progress-handle" class="progress-handle"></div></div>
-      <span id="total-time" class="progress-time">00:00</span>
-    </div>
   </div>
   <div class="nc-player-extra">
     <button id="fav-btn" class="nc-icon-btn" title="收藏 (F)">❤</button>
     <button id="download-btn" class="nc-icon-btn" title="下载">⬇</button>
-    <span>🔊</span>
-    <input id="volume-slider" class="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" />
+    <span aria-hidden="true">🔊</span>
+    <input id="volume-slider" class="volume-slider" aria-label="音量" type="range" min="0" max="1" step="0.01" value="0.8" />
+  </div>
+  <div class="nc-progress">
+    <span id="current-time" class="progress-time">00:00</span>
+    <input id="seek-position" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
+    <span id="total-time" class="progress-time">--:--</span>
   </div>
 </footer>
 
@@ -1910,9 +1907,7 @@
       dom.audio=$('audio');
       dom.currentTime=$('current-time');
       dom.totalTime=$('total-time');
-      dom.progressWrapper=$('progress-bar-wrapper');
-      dom.progressBar=$('progress-bar');
-      dom.progressHandle=$('progress-handle');
+      dom.seekPosition=$('seek-position');
       dom.volumeSlider=$('volume-slider');
       dom.lyricsInner=$('lyrics-inner');
       dom.lyricsContainer=document.querySelector('.lyrics-container');
@@ -1941,9 +1936,7 @@
     }
 
     function setPlaymodeUI(){
-      document.querySelectorAll('.playmode-btn').forEach(btn=>{
-        btn.classList.toggle('active',btn.dataset.mode===state.playMode);
-      });
+      setPlaymodeActive(state.playMode);
     }
 
     function setupEvents(){
@@ -2003,15 +1996,8 @@
       });
 
       dom.audio.addEventListener('timeupdate',()=>{
-        const cur=dom.audio.currentTime||0, dur=dom.audio.duration||0;
-        dom.currentTime.textContent=formatTime(cur);
-        dom.totalTime.textContent=formatTime(dur||0);
-        if(dur>0){
-          const r=cur/dur;
-          dom.progressBar.style.transform='scaleX('+r+')';
-          const w=dom.progressWrapper.clientWidth;
-          dom.progressHandle.style.left=(w*r)+'px';
-        }
+        const cur=dom.audio.currentTime||0;
+        updatePlaybackProgress();
         const intensity = Math.abs(Math.sin(cur * 2.3));
         audioLevel = 0.3 + 0.7 * intensity * (dom.audio.volume || 1);
         updateLyricsHighlight(cur);
@@ -2032,11 +2018,15 @@
         playNext('next',true);
       });
 
-      dom.progressWrapper.addEventListener('click',e=>{
-        const rect=dom.progressWrapper.getBoundingClientRect();
-        const r=(e.clientX-rect.left)/rect.width;
-        const dur=dom.audio.duration||0;
-        dom.audio.currentTime=Math.max(0,Math.min(dur,dur*r));
+      for(const event of ['loadedmetadata','durationchange','emptied']){
+        dom.audio.addEventListener(event,updatePlaybackProgress);
+      }
+      dom.seekPosition.addEventListener('input',()=>{
+        const duration=dom.audio.duration;
+        if(Number.isFinite(duration)&&duration>0){
+          dom.audio.currentTime=duration*(Number(dom.seekPosition.value)/Number(dom.seekPosition.max));
+          updatePlaybackProgress();
+        }
       });
 
       document.querySelectorAll('.playlist-tab').forEach(tab=>{

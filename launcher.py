@@ -1011,7 +1011,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
     window = webview.create_window('听序', 'http://127.0.0.1:%d/index-final.html' % port,
-                                   width=1200, height=800, min_size=(900, 600),
+                                   width=1280, height=820, min_size=(900, 600),
                                    js_api=DesktopDialogs())
     window.events.before_show += center_startup_window
     webview.start(gui='edgechromium', icon=os.path.join(BASE, 'icon-custom.ico'))

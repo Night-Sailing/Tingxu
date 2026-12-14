@@ -99,9 +99,6 @@
   .nc-play-btn:hover{background:#d93a3a;}
   .nc-progress{display:flex;align-items:center;gap:10px;width:100%;max-width:560px;}
   .progress-time{font-size:11px;color:#999;width:36px;text-align:center;}
-  .progress-bar-wrapper{flex:1;height:4px;background:#e8e8eb;border-radius:2px;position:relative;cursor:pointer;}
-  .progress-bar{height:100%;width:0%;background:#ec4141;border-radius:2px;}
-  .progress-handle{position:absolute;top:-3px;left:0%;width:10px;height:10px;border-radius:50%;background:#ec4141;}
   .nc-player-extra{width:220px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;}
   .volume-slider{width:90px;accent-color:#ec4141;}
   .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50;}
@@ -265,7 +262,6 @@
   .nc-player-extra > span svg{width:16px;height:16px;display:block;}
   .nc-player-extra .volume-slider{width:70px;margin:0 0 0 2px;flex:none;}
   footer.nc-player .nc-progress{width:100%;max-width:none;}
-  footer.nc-player .progress-bar-wrapper{flex:1 1 auto;}
 
   #nc-toolbar > .nc-status{display:none;}
   .tab-status{margin-left:auto;}display:flex;align-items:center;gap:10px;font-size:12px;color:#999;}
@@ -309,7 +305,7 @@
     --mint: #e3eee5;
     --green: #245d49;
     --green-deep: #184637;
-    --player-height: 100px;
+    --player-height: 87px;
   }
   [hidden] { display: none !important; }
   body { background: var(--paper); color: var(--ink); font: 14px "Inter", "Microsoft YaHei UI", sans-serif; }
@@ -410,24 +406,59 @@
   .shortcut-card { background: var(--surface); color: var(--ink); }
   footer.nc-player {
     height: var(--player-height); overflow: visible; background: var(--surface); border-color: var(--line);
-    display: grid; grid-template-columns: minmax(130px,1.05fr) minmax(150px,1.45fr) minmax(max-content,1.05fr);
-    gap: clamp(12px, 2vw, 30px); padding: 12px clamp(15px, 2.1vw, 32px);
+    display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    grid-template-rows: minmax(0,1fr) 23px;
+    column-gap: 13px; row-gap: 1px; padding: 6px clamp(15px, 2.1vw, 32px) 3px;
     box-shadow: 0 -3px 24px #24372a0d;
   }
   .nc-player-song { width: auto; }
-  .nc-song-title { font-size: 15px; }
-  .nc-song-artist, .status-pill, #resume-position { color: var(--secondary); font-size: 12px; }
+  .nc-song-title { font-size: 14px; }
+  .nc-song-artist, .status-pill, #resume-position { color: var(--secondary); font-size: 11px; }
   #resume-position:empty, #player-status:empty { display: none; }
-  .nc-player-extra { width: auto; gap: 4px; }
-  .nc-player-extra .playmode-row { border-color: var(--line); padding-right: 4px; }
-  .nc-player-extra .playmode-btn.active, .nc-icon-btn[aria-pressed="true"] { background: var(--mint); color: var(--green-deep); }
+  .nc-player-extra { width: auto; min-width: 0; gap: 4px; }
+  #playmode-menu { position: relative; }
+  #playmode-summary {
+    list-style: none; display: grid; place-items: center; width: 30px; height: 32px;
+    cursor: pointer; border-radius: 7px; color: var(--green-deep);
+  }
+  #playmode-summary svg { width: 17px; height: 17px; }
+  #playmode-summary:hover, #playmode-menu[open] #playmode-summary { background: var(--mint); }
+  #playmode-menu .playmode-row {
+    position: absolute; z-index: 1; right: 0; bottom: calc(100% + 8px);
+    display: flex; flex-direction: column; gap: 3px; width: 134px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
+    box-shadow: 0 8px 25px #253c2922; padding: 5px;
+  }
+  #playmode-menu .playmode-btn {
+    width: 100%; height: 32px; flex: none; padding: 0 7px; justify-content: flex-start;
+    gap: 8px; color: var(--ink);
+  }
+  #playmode-menu .playmode-btn.active, .nc-icon-btn[aria-pressed="true"] { background: var(--mint); color: var(--green-deep); }
   .nc-icon-btn[aria-pressed="true"] svg { fill: currentColor; }
-  .nc-player-ctrl .nc-play-btn { width: 42px; height: 42px; background: var(--green); }
+  .nc-player-ctrl .nc-play-btn { width: 41px; height: 41px; background: var(--green); }
   .nc-player-ctrl .nc-play-btn:hover { background: var(--green-deep); }
   .nc-player-ctrl .nc-icon-btn, .nc-player-extra .nc-icon-btn { color: var(--green-deep); }
-  .progress-bar-wrapper { background: #dce4da; }
-  .progress-bar, .progress-handle { background: var(--green); }
-  .progress-time { color: var(--secondary); font-variant-numeric: tabular-nums; }
+  footer.nc-player .nc-progress { grid-column: 1 / -1; gap: 10px; }
+  .progress-time {
+    min-width: 35px; font-size: 11px; color: var(--secondary); font-variant-numeric: tabular-nums;
+  }
+  #total-time { text-align: right; }
+  #seek-position {
+    --elapsed: 0%; flex: 1; min-width: 0; height: 20px; margin: 0;
+    appearance: none; cursor: pointer; background: transparent;
+  }
+  #seek-position::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 5px;
+    background: linear-gradient(to right, var(--green) 0 var(--elapsed), #dce4da var(--elapsed) 100%);
+  }
+  #seek-position::-webkit-slider-thumb {
+    appearance: none; width: 10px; height: 10px; margin-top: -3px; border-radius: 50%; background: var(--green);
+  }
+  #seek-position:hover::-webkit-slider-thumb, #seek-position:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px #245d4933;
+  }
+  #seek-position:disabled { cursor: default; }
+  #seek-position:disabled::-webkit-slider-thumb { opacity: 0; }
   input[type="range"] { accent-color: var(--green); }
   #desk-panel { flex: 0 0 345px; background: var(--surface); border-left: 1px solid var(--line); min-width: 0; position: relative; overflow: auto; z-index: 12; padding: 20px 15px; }
   #desk-panel h2 { padding: 1px 37px 10px 4px; margin: 0; font-size: 19px; color: var(--ink); }
@@ -465,8 +496,8 @@
   }
   #now-playing-toggle:hover { background: var(--mint); }
   .now-playing-thumb {
-    position: relative; display: grid; place-items: center; flex: 0 0 45px;
-    width: 45px; height: 45px; overflow: hidden; border-radius: 8px;
+    position: relative; display: grid; place-items: center; flex: 0 0 43px;
+    width: 43px; height: 43px; overflow: hidden; border-radius: 8px;
     background: #dce8de; color: var(--green); font-size: 21px;
   }
   .now-playing-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -725,17 +756,17 @@
       <button id="play-btn" class="nc-play-btn" title="播放/暂停 (Space)">▶</button>
       <button id="next-btn" class="nc-icon-btn" title="下一首 (N)">⏭</button>
     </div>
-    <div class="nc-progress">
-      <span id="current-time" class="progress-time">00:00</span>
-      <div id="progress-bar-wrapper" class="progress-bar-wrapper"><div id="progress-bar" class="progress-bar"></div><div id="progress-handle" class="progress-handle"></div></div>
-      <span id="total-time" class="progress-time">00:00</span>
-    </div>
   </div>
   <div class="nc-player-extra">
     <button id="fav-btn" class="nc-icon-btn" title="收藏 (F)">❤</button>
     <button id="download-btn" class="nc-icon-btn" title="下载">⬇</button>
-    <span>🔊</span>
-    <input id="volume-slider" class="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" />
+    <span aria-hidden="true">🔊</span>
+    <input id="volume-slider" class="volume-slider" aria-label="音量" type="range" min="0" max="1" step="0.01" value="0.8" />
+  </div>
+  <div class="nc-progress">
+    <span id="current-time" class="progress-time">00:00</span>
+    <input id="seek-position" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
+    <span id="total-time" class="progress-time">--:--</span>
   </div>
 </footer>
 
@@ -1937,6 +1968,7 @@
       state.currentTrack=track;
       state.playContext=run.context;
       $('resume-position').textContent='';
+      updatePlaybackProgress();
       $('play-btn').setAttribute('aria-label','播放或暂停');
       $('play-btn').title='播放／暂停 (Space)';
       renderQueue();
@@ -2167,6 +2199,7 @@
       $('resume-position').textContent='';
       $('track-source-pill').style.display='none';
       $('track-quality-pill').style.display='none';
+      updatePlaybackProgress();
     }
 
     function markQueueFailure(track){
@@ -2464,6 +2497,21 @@
       }
     }
 
+    function updatePlaybackProgress(){
+      const audio=dom.audio;
+      const canSeek=Number.isFinite(audio.duration)&&audio.duration>0;
+      const time=canSeek?audio.currentTime:Number(state.currentTrack?.resumeTime)||0;
+      const duration=canSeek?audio.duration:Number(state.currentTrack?.duration)||0;
+      const ratio=duration>0?Math.min(1,time/duration):0;
+      const slider=dom.seekPosition;
+      slider.disabled=!canSeek;
+      slider.value=Math.round(ratio*Number(slider.max));
+      slider.style.setProperty('--elapsed',(ratio*100)+'%');
+      dom.currentTime.textContent=formatTime(time);
+      dom.totalTime.textContent=duration?formatTime(duration):'--:--';
+      slider.setAttribute('aria-valuetext',dom.currentTime.textContent+' / '+dom.totalTime.textContent);
+    }
+
     function updateNowPlayingTrack(track){
       const title=track?.title||'暂未选择歌曲';
       const artist=track?.artist||'';
@@ -2561,10 +2609,18 @@
       $('queue-close').addEventListener('click',()=>showPanel(activePanel));
       document.addEventListener('keydown',event=>{
         if(event.key!=='Escape')return;
+        const modes=$('playmode-menu');
+        if(modes.open){
+          modes.open=false;
+          $('playmode-summary').focus();
+          return;
+        }
         if(activePanel)showPanel(activePanel);
         else if(!$('now-playing').hidden)setNowPlaying(false);
       });
       document.addEventListener('click',event=>{
+        const modes=$('playmode-menu');
+        if(modes.open&&!modes.contains(event.target))modes.open=false;
         for(const details of document.querySelectorAll('.track-menu[open]')){
           if(!details.contains(event.target))details.open=false;
         }
@@ -2963,9 +3019,7 @@
       dom.audio=$('audio');
       dom.currentTime=$('current-time');
       dom.totalTime=$('total-time');
-      dom.progressWrapper=$('progress-bar-wrapper');
-      dom.progressBar=$('progress-bar');
-      dom.progressHandle=$('progress-handle');
+      dom.seekPosition=$('seek-position');
       dom.volumeSlider=$('volume-slider');
       dom.lyricsInner=$('lyrics-inner');
       dom.lyricsContainer=document.querySelector('.lyrics-container');
@@ -2994,9 +3048,7 @@
     }
 
     function setPlaymodeUI(){
-      document.querySelectorAll('.playmode-btn').forEach(btn=>{
-        btn.classList.toggle('active',btn.dataset.mode===state.playMode);
-      });
+      setPlaymodeActive(state.playMode);
     }
 
     function setupEvents(){
@@ -3056,15 +3108,8 @@
       });
 
       dom.audio.addEventListener('timeupdate',()=>{
-        const cur=dom.audio.currentTime||0, dur=dom.audio.duration||0;
-        dom.currentTime.textContent=formatTime(cur);
-        dom.totalTime.textContent=formatTime(dur||0);
-        if(dur>0){
-          const r=cur/dur;
-          dom.progressBar.style.transform='scaleX('+r+')';
-          const w=dom.progressWrapper.clientWidth;
-          dom.progressHandle.style.left=(w*r)+'px';
-        }
+        const cur=dom.audio.currentTime||0;
+        updatePlaybackProgress();
         const intensity = Math.abs(Math.sin(cur * 2.3));
         audioLevel = 0.3 + 0.7 * intensity * (dom.audio.volume || 1);
         updateLyricsHighlight(cur);
@@ -3085,11 +3130,15 @@
         playNext('next',true);
       });
 
-      dom.progressWrapper.addEventListener('click',e=>{
-        const rect=dom.progressWrapper.getBoundingClientRect();
-        const r=(e.clientX-rect.left)/rect.width;
-        const dur=dom.audio.duration||0;
-        dom.audio.currentTime=Math.max(0,Math.min(dur,dur*r));
+      for(const event of ['loadedmetadata','durationchange','emptied']){
+        dom.audio.addEventListener(event,updatePlaybackProgress);
+      }
+      dom.seekPosition.addEventListener('input',()=>{
+        const duration=dom.audio.duration;
+        if(Number.isFinite(duration)&&duration>0){
+          dom.audio.currentTime=duration*(Number(dom.seekPosition.value)/Number(dom.seekPosition.max));
+          updatePlaybackProgress();
+        }
       });
 
       document.querySelectorAll('.playlist-tab').forEach(tab=>{
@@ -3424,16 +3473,37 @@
       container.appendChild(foot);
       step();
     }
+    const playbackModes={
+      list:{label:'列表循环',icon:'repeat'},
+      single:{label:'单曲循环',icon:'repeatOne'},
+      shuffle:{label:'随机播放',icon:'shuffle'}
+    };
     function setPlaymodeActive(mode){
-      document.querySelectorAll('.playmode-btn').forEach(b=>b.classList.toggle('active', b.dataset.mode===mode));
+      for(const button of document.querySelectorAll('.playmode-btn')){
+        const selected=button.dataset.mode===mode;
+        button.classList.toggle('active',selected);
+        button.setAttribute('aria-pressed',String(selected));
+      }
+      const summary=$('playmode-summary');
+      const current=playbackModes[mode]||playbackModes.list;
+      summary.innerHTML=ICONS[current.icon];
+      summary.title='播放模式 · '+current.label;
+      summary.setAttribute('aria-label',summary.title);
     }
     function movePlaymodeToPlayer(){
-      // 播放模式按钮原本被塞在搜索页的标签行里，挪到播放条右侧常驻
       const row=document.querySelector('.playmode-row');
-      const extra=document.querySelector('.nc-player-extra');
-      if(row&&extra&&row.parentElement!==extra){
-        extra.insertBefore(row, extra.firstChild);
-      }
+      const details=document.createElement('details');
+      details.id='playmode-menu';
+      const summary=document.createElement('summary');
+      summary.id='playmode-summary';
+      details.append(summary,row);
+      document.querySelector('.nc-player-extra').prepend(details);
+      setPlaymodeActive(state.playMode);
+      row.addEventListener('click',event=>{
+        if(!event.target.closest('.playmode-btn'))return;
+        details.open=false;
+        summary.focus();
+      });
     }
     function cleanupHomePlatforms(){
       // QQ 与酷我的首页歌单是硬编码的假数据（酷我那个还是酷狗接口用网易云 ID 解出来的），
@@ -3815,9 +3885,9 @@
         state.perSourceLimit=p.sourceLimit;
         $('limit-select').value=p.sourceLimit;
       }
-      if(p.playMode){
+      if(Object.hasOwn(playbackModes,p.playMode)){
         state.playMode=p.playMode;
-        try{setPlaymodeUI();}catch(e){setPlaymodeActive(p.playMode);}
+        setPlaymodeUI();
       }
       restoreNowPlaying(p);
     }
@@ -3842,7 +3912,7 @@
             if(t&&t.title&&a.currentTime>1){
               savePrefs({
                 lastTrack:{...serializeTrack(t),audioUrl:t.audioUrl,lrcUrl:t.lrcUrl,
-                  cover:t.cover||t.pic,ext:t.ext,duration:t.duration},
+                  cover:t.cover||t.pic,ext:t.ext,duration:Number.isFinite(a.duration)?a.duration:t.duration},
                 lastTime:Math.floor(a.currentTime)
               });
             }
@@ -3865,6 +3935,7 @@
       $('resume-position').textContent='上次听到 '+formatTime(p.lastTime||0);
       $('play-btn').title='继续播放 (Space)';
       $('play-btn').setAttribute('aria-label','继续播放');
+      updatePlaybackProgress();
     }
     // ================= 线性图标 =================
     const SVG_ATTR='viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
@@ -3890,8 +3961,9 @@
         const el=$(id); if(el)el.innerHTML=ICONS[simple[id]];
       });
       document.querySelectorAll('.playmode-btn').forEach(b=>{
-        const m=b.dataset.mode;
-        b.innerHTML=m==='list'?ICONS.repeat:m==='single'?ICONS.repeatOne:ICONS.shuffle;
+        const mode=playbackModes[b.dataset.mode];
+        b.innerHTML=ICONS[mode.icon];
+        b.append(document.createTextNode(mode.label));
       });
       const vol=document.querySelector('.nc-player-extra > span');
       if(vol)vol.innerHTML=ICONS.volume;

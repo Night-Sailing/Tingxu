@@ -177,6 +177,7 @@
       $('resume-position').textContent='';
       $('track-source-pill').style.display='none';
       $('track-quality-pill').style.display='none';
+      updatePlaybackProgress();
     }
 
     function markQueueFailure(track){
@@ -474,6 +475,21 @@
       }
     }
 
+    function updatePlaybackProgress(){
+      const audio=dom.audio;
+      const canSeek=Number.isFinite(audio.duration)&&audio.duration>0;
+      const time=canSeek?audio.currentTime:Number(state.currentTrack?.resumeTime)||0;
+      const duration=canSeek?audio.duration:Number(state.currentTrack?.duration)||0;
+      const ratio=duration>0?Math.min(1,time/duration):0;
+      const slider=dom.seekPosition;
+      slider.disabled=!canSeek;
+      slider.value=Math.round(ratio*Number(slider.max));
+      slider.style.setProperty('--elapsed',(ratio*100)+'%');
+      dom.currentTime.textContent=formatTime(time);
+      dom.totalTime.textContent=duration?formatTime(duration):'--:--';
+      slider.setAttribute('aria-valuetext',dom.currentTime.textContent+' / '+dom.totalTime.textContent);
+    }
+
     function updateNowPlayingTrack(track){
       const title=track?.title||'暂未选择歌曲';
       const artist=track?.artist||'';
@@ -571,10 +587,18 @@
       $('queue-close').addEventListener('click',()=>showPanel(activePanel));
       document.addEventListener('keydown',event=>{
         if(event.key!=='Escape')return;
+        const modes=$('playmode-menu');
+        if(modes.open){
+          modes.open=false;
+          $('playmode-summary').focus();
+          return;
+        }
         if(activePanel)showPanel(activePanel);
         else if(!$('now-playing').hidden)setNowPlaying(false);
       });
       document.addEventListener('click',event=>{
+        const modes=$('playmode-menu');
+        if(modes.open&&!modes.contains(event.target))modes.open=false;
         for(const details of document.querySelectorAll('.track-menu[open]')){
           if(!details.contains(event.target))details.open=false;
         }

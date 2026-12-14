@@ -155,7 +155,6 @@ EXTRA_CSS = r'''
   .nc-player-extra > span svg{width:16px;height:16px;display:block;}
   .nc-player-extra .volume-slider{width:70px;margin:0 0 0 2px;flex:none;}
   footer.nc-player .nc-progress{width:100%;max-width:none;}
-  footer.nc-player .progress-bar-wrapper{flex:1 1 auto;}
 
   #nc-toolbar > .nc-status{display:none;}
   .tab-status{margin-left:auto;}display:flex;align-items:center;gap:10px;font-size:12px;color:#999;}
@@ -420,16 +419,37 @@ EXTRA_JS = r'''
       container.appendChild(foot);
       step();
     }
+    const playbackModes={
+      list:{label:'列表循环',icon:'repeat'},
+      single:{label:'单曲循环',icon:'repeatOne'},
+      shuffle:{label:'随机播放',icon:'shuffle'}
+    };
     function setPlaymodeActive(mode){
-      document.querySelectorAll('.playmode-btn').forEach(b=>b.classList.toggle('active', b.dataset.mode===mode));
+      for(const button of document.querySelectorAll('.playmode-btn')){
+        const selected=button.dataset.mode===mode;
+        button.classList.toggle('active',selected);
+        button.setAttribute('aria-pressed',String(selected));
+      }
+      const summary=$('playmode-summary');
+      const current=playbackModes[mode]||playbackModes.list;
+      summary.innerHTML=ICONS[current.icon];
+      summary.title='播放模式 · '+current.label;
+      summary.setAttribute('aria-label',summary.title);
     }
     function movePlaymodeToPlayer(){
-      // 播放模式按钮原本被塞在搜索页的标签行里，挪到播放条右侧常驻
       const row=document.querySelector('.playmode-row');
-      const extra=document.querySelector('.nc-player-extra');
-      if(row&&extra&&row.parentElement!==extra){
-        extra.insertBefore(row, extra.firstChild);
-      }
+      const details=document.createElement('details');
+      details.id='playmode-menu';
+      const summary=document.createElement('summary');
+      summary.id='playmode-summary';
+      details.append(summary,row);
+      document.querySelector('.nc-player-extra').prepend(details);
+      setPlaymodeActive(state.playMode);
+      row.addEventListener('click',event=>{
+        if(!event.target.closest('.playmode-btn'))return;
+        details.open=false;
+        summary.focus();
+      });
     }
     function cleanupHomePlatforms(){
       // QQ 与酷我的首页歌单是硬编码的假数据（酷我那个还是酷狗接口用网易云 ID 解出来的），
@@ -811,9 +831,9 @@ EXTRA_JS = r'''
         state.perSourceLimit=p.sourceLimit;
         $('limit-select').value=p.sourceLimit;
       }
-      if(p.playMode){
+      if(Object.hasOwn(playbackModes,p.playMode)){
         state.playMode=p.playMode;
-        try{setPlaymodeUI();}catch(e){setPlaymodeActive(p.playMode);}
+        setPlaymodeUI();
       }
       restoreNowPlaying(p);
     }
@@ -838,7 +858,7 @@ EXTRA_JS = r'''
             if(t&&t.title&&a.currentTime>1){
               savePrefs({
                 lastTrack:{...serializeTrack(t),audioUrl:t.audioUrl,lrcUrl:t.lrcUrl,
-                  cover:t.cover||t.pic,ext:t.ext,duration:t.duration},
+                  cover:t.cover||t.pic,ext:t.ext,duration:Number.isFinite(a.duration)?a.duration:t.duration},
                 lastTime:Math.floor(a.currentTime)
               });
             }
@@ -861,6 +881,7 @@ EXTRA_JS = r'''
       $('resume-position').textContent='上次听到 '+formatTime(p.lastTime||0);
       $('play-btn').title='继续播放 (Space)';
       $('play-btn').setAttribute('aria-label','继续播放');
+      updatePlaybackProgress();
     }
     // ================= 线性图标 =================
     const SVG_ATTR='viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
@@ -886,8 +907,9 @@ EXTRA_JS = r'''
         const el=$(id); if(el)el.innerHTML=ICONS[simple[id]];
       });
       document.querySelectorAll('.playmode-btn').forEach(b=>{
-        const m=b.dataset.mode;
-        b.innerHTML=m==='list'?ICONS.repeat:m==='single'?ICONS.repeatOne:ICONS.shuffle;
+        const mode=playbackModes[b.dataset.mode];
+        b.innerHTML=ICONS[mode.icon];
+        b.append(document.createTextNode(mode.label));
       });
       const vol=document.querySelector('.nc-player-extra > span');
       if(vol)vol.innerHTML=ICONS.volume;
@@ -1563,6 +1585,7 @@ js = js.replace(track_start, """      const run=beginPlayback(track,context||sta
       state.currentTrack=track;
       state.playContext=run.context;
       $('resume-position').textContent='';
+      updatePlaybackProgress();
       $('play-btn').setAttribute('aria-label','播放或暂停');
       $('play-btn').title='播放／暂停 (Space)';
       renderQueue();""", 1)
