@@ -6,6 +6,7 @@
 - 播放统一走 /api/stream，完整下载后从缓存响应 Range
 '''
 import ctypes
+from ctypes import wintypes
 import functools
 import hashlib
 import http.server
@@ -991,14 +992,63 @@ def center_startup_window(window):
     y = work_area.Top + (work_area.Height - height) // 2
     form.SetBounds(x, y, width, height)
 
-    # Keep the native resize frame and remove only the standard caption.
+    install_window_frame(window)
+
+
+def install_window_frame(window):
+    # Let Windows size the side and bottom borders while drawing content to the top edge.
     user32 = ctypes.windll.user32
-    handle = form.Handle.ToInt32()
+    comctl32 = ctypes.windll.comctl32
+    handle = window.native.Handle.ToInt64()
+    result_type = ctypes.c_ssize_t
+    subclass_type = ctypes.WINFUNCTYPE(
+        result_type, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+        ctypes.c_size_t, ctypes.c_size_t,
+    )
+    comctl32.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    comctl32.DefSubclassProc.restype = result_type
+    comctl32.SetWindowSubclass.argtypes = [wintypes.HWND, subclass_type, ctypes.c_size_t, ctypes.c_size_t]
+    comctl32.SetWindowSubclass.restype = wintypes.BOOL
+    comctl32.RemoveWindowSubclass.argtypes = [wintypes.HWND, subclass_type, ctypes.c_size_t]
+    comctl32.RemoveWindowSubclass.restype = wintypes.BOOL
+    user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+    @subclass_type
+    def window_frame(hwnd, message, wparam, lparam, subclass_id, _data):
+        wm_nccalcsize, wm_nchittest, wm_ncdestroy = 0x0083, 0x0084, 0x0082
+        if message == wm_nccalcsize and lparam and not user32.IsZoomed(hwnd):
+            # Both RECT and NCCALCSIZE_PARAMS begin with the new window RECT.
+            rect = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
+            top = rect.top
+            result = comctl32.DefSubclassProc(hwnd, message, wparam, lparam)
+            rect.top = top
+            return result
+        if message == wm_ncdestroy:
+            comctl32.RemoveWindowSubclass(hwnd, window_frame, subclass_id)
+        result = comctl32.DefSubclassProc(hwnd, message, wparam, lparam)
+        if message == wm_nchittest and result == 1 and not user32.IsZoomed(hwnd):
+            bounds = wintypes.RECT()
+            y = ctypes.c_short(lparam >> 16).value
+            if user32.GetWindowRect(hwnd, ctypes.byref(bounds)) and y < bounds.top + 5:
+                return 12  # HTTOP
+        return result
+
+    if comctl32.SetWindowSubclass(handle, window_frame, 1, 0):
+        # Keep the callback alive for the native window's lifetime.
+        window._window_frame_callback = window_frame
+
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    user32.SetWindowPos.argtypes = [
+        wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, wintypes.UINT,
+    ]
     style_index, caption = -16, 0x00C00000
     style = user32.GetWindowLongW(handle, style_index)
     user32.SetWindowLongW(handle, style_index, style & ~caption)
     frame_changed, no_move_or_resize_or_z_order = 0x0020, 0x0007
-    user32.SetWindowPos(handle, 0, 0, 0, 0, 0, frame_changed | no_move_or_resize_or_z_order)
+    user32.SetWindowPos(handle, None, 0, 0, 0, 0, frame_changed | no_move_or_resize_or_z_order)
 
 
 class DesktopBridge:
