@@ -149,11 +149,6 @@ EXTRA_CSS = r'''
   .nc-player-extra .playmode-btn:hover{background:#f2f2f4;color:#333;}
   .nc-player-extra .playmode-btn.active{background:#ffecec;color:#ec4141;}
 
-  /* 音量：图标固定 22px，滑块 70px，与前面按钮同高 */
-  .nc-player-extra > span{display:flex;align-items:center;justify-content:center;
-    width:22px;height:28px;color:#8a8a90;flex:none;}
-  .nc-player-extra > span svg{width:16px;height:16px;display:block;}
-  .nc-player-extra .volume-slider{width:70px;margin:0 0 0 2px;flex:none;}
   footer.nc-player .nc-progress{width:100%;max-width:none;}
 
   #nc-toolbar > .nc-status{display:none;}
@@ -191,7 +186,8 @@ html = html.replace('</style>', EXTRA_CSS + '\n</style>', 1)
 
 # 工具栏和标签栏加 id
 assert '<div class="nc-toolbar">' in html
-html = html.replace('<div class="nc-toolbar">', '<div id="nc-toolbar" class="nc-toolbar">', 1)
+html = html.replace('<div class="nc-toolbar">', '''<div id="nc-toolbar" class="nc-toolbar">
+      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>''', 1)
 assert '<div class="nc-tabs">' in html
 html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs hidden">', 1)
 
@@ -1743,6 +1739,7 @@ now_playing = '''<section id="now-playing" aria-label="正在播放" hidden>
       <button id="now-playing-back" type="button" aria-label="收起播放页" title="收起播放页 (Esc)">
         <span class="cover-toggle-icon" aria-hidden="true"></span>
       </button>
+      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>
     </header>
     <div class="now-playing-content">
       <div class="now-playing-album">
@@ -1760,7 +1757,13 @@ now_playing = '''<section id="now-playing" aria-label="正在播放" hidden>
     </div>
   </section>
 '''
-html = html.replace('  </main>\n</div>', '  </main>\n'+dock+now_playing+'</div>', 1)
+window_controls = '''<div class="window-controls" hidden aria-label="窗口控制">
+    <button type="button" id="window-minimize" title="最小化" aria-label="最小化"></button>
+    <button type="button" id="window-maximize" title="最大化" aria-label="最大化"></button>
+    <button type="button" id="window-close" title="关闭" aria-label="关闭"></button>
+  </div>
+'''
+html = html.replace('  </main>\n</div>', '  </main>\n'+dock+now_playing+window_controls+'</div>', 1)
 html = html.replace('<div>搜索并播放一首歌吧</div>', '<div>暂无封面</div>', 1)
 
 brand_image = 'data:image/png;base64,' + base64.b64encode((BASE / 'brand.png').read_bytes()).decode('ascii')

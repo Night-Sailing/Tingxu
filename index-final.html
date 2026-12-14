@@ -256,11 +256,6 @@
   .nc-player-extra .playmode-btn:hover{background:#f2f2f4;color:#333;}
   .nc-player-extra .playmode-btn.active{background:#ffecec;color:#ec4141;}
 
-  /* 音量：图标固定 22px，滑块 70px，与前面按钮同高 */
-  .nc-player-extra > span{display:flex;align-items:center;justify-content:center;
-    width:22px;height:28px;color:#8a8a90;flex:none;}
-  .nc-player-extra > span svg{width:16px;height:16px;display:block;}
-  .nc-player-extra .volume-slider{width:70px;margin:0 0 0 2px;flex:none;}
   footer.nc-player .nc-progress{width:100%;max-width:none;}
 
   #nc-toolbar > .nc-status{display:none;}
@@ -325,6 +320,40 @@
   #shortcut-toggle-btn { margin-top: auto; }
   .nc-main { background: var(--paper); }
   .nc-toolbar { background: var(--paper); border-bottom: 1px solid var(--line); padding: 17px clamp(20px, 3vw, 46px); }
+  .window-controls-ready .nc-toolbar {
+    position: relative; padding-right: 156px;
+  }
+  .window-controls-ready .nc-toolbar .nc-search-row {
+    position: relative; z-index: 1; width: min(620px, 85%);
+  }
+  .window-drag-space { display: none; }
+  .window-controls-ready .nc-toolbar > .window-drag-space,
+  .window-controls-ready .now-playing-header > .window-drag-space {
+    display: block; position: absolute; inset: 0 145px 0 0; user-select: none;
+  }
+  .window-controls-ready .now-playing-header { position: relative; }
+  #now-playing-back { position: relative; z-index: 1; }
+  .window-controls { position: absolute; z-index: 19; display: flex; top: 0; right: 0; }
+  .window-controls button {
+    display: grid; place-items: center; width: 44px; height: 34px; padding: 0;
+    border: 0; background: transparent; color: var(--secondary); cursor: default;
+  }
+  .window-controls button:hover { background: #7b8b8022; color: var(--ink); }
+  .window-controls button:focus-visible { outline-offset: -3px; }
+  .window-controls #window-close:hover { background: #c42b1c; color: #fff; }
+  .now-playing-open .window-controls button { color: #dce8e0; }
+  .now-playing-open .window-controls button:hover { color: #fff; }
+  .window-controls button::before, .window-controls button::after { grid-area: 1 / 1; }
+  #window-minimize::before { content: ""; width: 10px; height: 1px; background: currentColor; }
+  #window-maximize::before { content: ""; width: 10px; height: 10px; border: 1px solid currentColor; }
+  .window-maximized #window-maximize::before { width: 8px; height: 8px; transform: translate(-1px, 1px); }
+  .window-maximized #window-maximize::after {
+    content: ""; width: 8px; height: 8px; border-top: 1px solid currentColor;
+    border-right: 1px solid currentColor; transform: translate(2px, -2px);
+  }
+  #window-close::before, #window-close::after { content: ""; width: 12px; height: 1px; background: currentColor; }
+  #window-close::before { transform: rotate(45deg); }
+  #window-close::after { transform: rotate(-45deg); }
   .nc-search-row { max-width: 620px; margin-bottom: 0; gap: 8px; }
   .nc-input { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); min-height: 41px; font-size: 14px; }
   .nc-input:focus { border-color: var(--green); background: var(--surface); box-shadow: 0 0 0 2px #c9dfd3; }
@@ -448,8 +477,10 @@
   .nc-player-ctrl .nc-play-btn { width: 42px; height: 42px; background: var(--green); }
   .nc-player-ctrl .nc-play-btn:hover { background: var(--green-deep); }
   #player-quality {
-    flex: none; color: #64716b; font-size: 10px; font-weight: 650; line-height: 1.1;
-    border: 1px solid #a3b0a8; padding: 3px 4px; border-radius: 4px;
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 22px; padding: 0 6px; white-space: nowrap;
+    color: #536259; font-size: 11px; font-weight: 650; line-height: 1;
+    font-variant-numeric: tabular-nums; border: 1px solid #a3b0a8; border-radius: 5px;
   }
   #lyrics-view-btn { width: 34px; height: 34px; padding: 0; font-size: 16px; font-weight: 600; }
   .player-more-summary { font-size: 20px; letter-spacing: .035em; }
@@ -643,6 +674,7 @@
 
   <main class="nc-main">
     <div id="nc-toolbar" class="nc-toolbar">
+      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>
       <div class="nc-search-row">
         <input id="search-input" class="nc-input" type="text" placeholder="搜索音乐、歌手，回车搜索" />
         <button id="search-btn" class="nc-btn-primary">搜索</button>
@@ -770,6 +802,7 @@
       <button id="now-playing-back" type="button" aria-label="收起播放页" title="收起播放页 (Esc)">
         <span class="cover-toggle-icon" aria-hidden="true"></span>
       </button>
+      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>
     </header>
     <div class="now-playing-content">
       <div class="now-playing-album">
@@ -792,6 +825,11 @@
       </section>
     </div>
   </section>
+<div class="window-controls" hidden aria-label="窗口控制">
+    <button type="button" id="window-minimize" title="最小化" aria-label="最小化"></button>
+    <button type="button" id="window-maximize" title="最大化" aria-label="最大化"></button>
+    <button type="button" id="window-close" title="关闭" aria-label="关闭"></button>
+  </div>
 </div>
 
 <footer class="nc-player" aria-label="播放控制">
@@ -2711,7 +2749,34 @@
       showPanel('queue');
     }
 
+    function setupWindowControls(){
+      const bridge=window.pywebview?.api;
+      if(!bridge?.toggle_window_maximized)return;
+      const maximize=$('window-maximize');
+      const update=maximized=>{
+        document.body.classList.toggle('window-maximized',maximized);
+        maximize.title=maximized?'还原':'最大化';
+        maximize.setAttribute('aria-label',maximize.title);
+      };
+      const toggle=async ()=>update(await bridge.toggle_window_maximized());
+      $('window-minimize').addEventListener('click',()=>bridge.minimize_window());
+      maximize.addEventListener('click',toggle);
+      $('window-close').addEventListener('click',()=>bridge.close_window());
+      for(const area of document.querySelectorAll('.window-drag-space')){
+        area.addEventListener('dblclick',toggle);
+      }
+      let resizeTimer;
+      window.addEventListener('resize',()=>{
+        clearTimeout(resizeTimer);
+        resizeTimer=setTimeout(async ()=>update(await bridge.is_window_maximized()),100);
+      });
+      document.body.classList.add('window-controls-ready');
+      document.querySelector('.window-controls').hidden=false;
+    }
+
     function setupDesktop(){
+      if(window.pywebview?.api?.toggle_window_maximized)setupWindowControls();
+      else window.addEventListener('pywebviewready',setupWindowControls,{once:true});
       const playerExtra=document.querySelector('.nc-player-extra');
       const queue=action('',openQueue,'nc-icon-btn');
       queue.title='播放队列';

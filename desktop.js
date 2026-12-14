@@ -622,7 +622,34 @@
       showPanel('queue');
     }
 
+    function setupWindowControls(){
+      const bridge=window.pywebview?.api;
+      if(!bridge?.toggle_window_maximized)return;
+      const maximize=$('window-maximize');
+      const update=maximized=>{
+        document.body.classList.toggle('window-maximized',maximized);
+        maximize.title=maximized?'还原':'最大化';
+        maximize.setAttribute('aria-label',maximize.title);
+      };
+      const toggle=async ()=>update(await bridge.toggle_window_maximized());
+      $('window-minimize').addEventListener('click',()=>bridge.minimize_window());
+      maximize.addEventListener('click',toggle);
+      $('window-close').addEventListener('click',()=>bridge.close_window());
+      for(const area of document.querySelectorAll('.window-drag-space')){
+        area.addEventListener('dblclick',toggle);
+      }
+      let resizeTimer;
+      window.addEventListener('resize',()=>{
+        clearTimeout(resizeTimer);
+        resizeTimer=setTimeout(async ()=>update(await bridge.is_window_maximized()),100);
+      });
+      document.body.classList.add('window-controls-ready');
+      document.querySelector('.window-controls').hidden=false;
+    }
+
     function setupDesktop(){
+      if(window.pywebview?.api?.toggle_window_maximized)setupWindowControls();
+      else window.addEventListener('pywebviewready',setupWindowControls,{once:true});
       const playerExtra=document.querySelector('.nc-player-extra');
       const queue=action('',openQueue,'nc-icon-btn');
       queue.title='播放队列';

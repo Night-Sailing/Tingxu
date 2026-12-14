@@ -5,6 +5,7 @@
 - 引擎二：musicdl 2.14.2（慢，多源兜底，含 QQ / 酷我 / 咪咕 / 千千）
 - 播放统一走 /api/stream，完整下载后从缓存响应 Range
 '''
+import ctypes
 import functools
 import hashlib
 import http.server
@@ -990,8 +991,35 @@ def center_startup_window(window):
     y = work_area.Top + (work_area.Height - height) // 2
     form.SetBounds(x, y, width, height)
 
+    # Keep the native resize frame and remove only the standard caption.
+    user32 = ctypes.windll.user32
+    handle = form.Handle.ToInt32()
+    style_index, caption = -16, 0x00C00000
+    style = user32.GetWindowLongW(handle, style_index)
+    user32.SetWindowLongW(handle, style_index, style & ~caption)
+    frame_changed, no_move_or_resize_or_z_order = 0x0020, 0x0007
+    user32.SetWindowPos(handle, 0, 0, 0, 0, 0, frame_changed | no_move_or_resize_or_z_order)
 
-class DesktopDialogs:
+
+class DesktopBridge:
+    def minimize_window(self):
+        webview.windows[0].minimize()
+
+    def is_window_maximized(self):
+        from System.Windows.Forms import FormWindowState
+        return webview.windows[0].native.WindowState == FormWindowState.Maximized
+
+    def toggle_window_maximized(self):
+        window = webview.windows[0]
+        if self.is_window_maximized():
+            window.restore()
+        else:
+            window.maximize()
+        return self.is_window_maximized()
+
+    def close_window(self):
+        webview.windows[0].destroy()
+
     def choose_download_folder(self, current):
         folder = current if isinstance(current, str) and os.path.isdir(current) else ''
         selected = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER, directory=folder)
@@ -1016,7 +1044,7 @@ def main():
     port = server.server_address[1]
     window = webview.create_window('听序', 'http://127.0.0.1:%d/index-final.html' % port,
                                    width=1280, height=820, min_size=(900, 600),
-                                   js_api=DesktopDialogs())
+                                   js_api=DesktopBridge())
     window.events.before_show += center_startup_window
     webview.start(gui='edgechromium', icon=os.path.join(BASE, 'icon-custom.ico'))
 
