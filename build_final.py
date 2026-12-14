@@ -1740,11 +1740,13 @@ dock = '''<aside id="desk-panel" hidden aria-label="播放面板">
 '''
 now_playing = '''<section id="now-playing" aria-label="正在播放" hidden>
     <header class="now-playing-header">
-      <button id="now-playing-back" type="button">⌄ <span>收起播放页</span></button>
+      <button id="now-playing-back" type="button" aria-label="收起播放页" title="收起播放页 (Esc)">
+        <span class="cover-toggle-icon" aria-hidden="true"></span>
+      </button>
     </header>
     <div class="now-playing-content">
       <div class="now-playing-album">
-        ''' + pane['cover'] + '''
+        <div class="now-playing-art">''' + pane['cover'] + '''</div>
         <div class="now-playing-track">
           <h1 id="now-playing-title">暂未选择歌曲</h1>
           <p id="now-playing-artist"></p>

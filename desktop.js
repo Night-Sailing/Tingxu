@@ -497,23 +497,47 @@
       dom.trackArtist.textContent=artist;
       $('now-playing-title').textContent=title;
       $('now-playing-artist').textContent=artist;
-      const cover=track?.cover||track?.pic;
+      const cover=track?.cover||track?.pic||'';
       const thumb=$('player-thumb');
-      if(cover){
-        if(dom.coverImg.getAttribute('src')!==cover){
-          dom.coverImg.src=cover;
+      if((thumb.getAttribute('src')||'')!==cover){
+        if(cover){
           thumb.src=cover;
-          dom.coverImg.style.display='block';
-          dom.coverPlaceholder.style.display='none';
           thumb.hidden=false;
+        }else{
+          thumb.removeAttribute('src');
+          thumb.hidden=true;
         }
-      }else{
-        dom.coverImg.removeAttribute('src');
-        thumb.removeAttribute('src');
-        dom.coverImg.style.display='none';
-        dom.coverPlaceholder.style.display='flex';
-        thumb.hidden=true;
       }
+      if(!$('now-playing').hidden)loadNowPlayingCover(cover);
+    }
+
+    function largeCoverUrl(cover){
+      try{
+        const url=new URL(cover,document.baseURI);
+        if(url.protocol!=='https:'&&url.protocol!=='http:')return cover;
+        if(url.hostname==='api.qijieya.cn'&&url.pathname.replace(/\/$/,'')==='/meting'
+            && url.searchParams.get('server')==='netease'&&url.searchParams.get('type')==='pic'){
+          url.searchParams.set('size','800');
+          return url.href;
+        }
+        if(/^p\d+\.music\.126\.net$/i.test(url.hostname)&&/^\d+y\d+$/.test(url.searchParams.get('param')||'')){
+          url.searchParams.set('param','800y800');
+          return url.href;
+        }
+      }catch(error){
+        return cover;
+      }
+      return cover;
+    }
+
+    function loadNowPlayingCover(cover){
+      const image=dom.coverImg;
+      if(image.dataset.original===cover)return;
+      image.dataset.original=cover;
+      image.style.display='none';
+      dom.coverPlaceholder.style.display='flex';
+      if(cover)image.src=largeCoverUrl(cover);
+      else image.removeAttribute('src');
     }
 
     function scrollToActiveLyric(smooth=true){
@@ -536,9 +560,12 @@
         const button=$(id);
         button.setAttribute('aria-expanded',String(open));
       }
-      $('now-playing-toggle').setAttribute('aria-label',open?'收起播放页':'打开正在播放');
+      const toggle=$('now-playing-toggle');
+      toggle.setAttribute('aria-label',open?'收起播放页':'打开正在播放');
+      toggle.title=open?'收起播放页':'展开播放页';
       if(open){
         nowPlayingTrigger=trigger;
+        loadNowPlayingCover(state.currentTrack?.cover||state.currentTrack?.pic||'');
         $('now-playing-back').focus({preventScroll:true});
         scrollToActiveLyric(false);
       }else{
@@ -575,7 +602,16 @@
       lyrics.setAttribute('aria-controls','now-playing');
       $('now-playing-toggle').addEventListener('click',openPlaying);
       $('now-playing-back').addEventListener('click',()=>setNowPlaying(false));
+      dom.coverImg.addEventListener('load',()=>{
+        dom.coverImg.style.display='block';
+        dom.coverPlaceholder.style.display='none';
+      });
       dom.coverImg.addEventListener('error',()=>{
+        const original=dom.coverImg.dataset.original;
+        if(original&&dom.coverImg.getAttribute('src')!==original){
+          dom.coverImg.src=original;
+          return;
+        }
         dom.coverImg.style.display='none';
         dom.coverPlaceholder.style.display='flex';
       });
