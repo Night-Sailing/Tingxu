@@ -204,7 +204,13 @@
   </main>
 </div>
 
-<footer class="nc-player">
+<footer class="nc-player" aria-label="播放控制">
+  <div class="nc-progress">
+    <span id="current-time" hidden>00:00</span>
+    <input id="seek-position" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
+    <span id="total-time" hidden>--:--</span>
+    <span id="seek-preview" aria-hidden="true"></span>
+  </div>
   <div class="nc-player-song">
     <button id="now-playing-toggle" type="button" aria-label="打开正在播放" aria-expanded="false" aria-controls="now-playing" title="展开播放页">
       <span class="now-playing-thumb" aria-hidden="true"><img id="player-thumb" alt="" hidden><span class="thumb-note">♪</span><span class="cover-toggle-icon"></span></span>
@@ -214,6 +220,7 @@
         <span id="player-status" class="status-pill" role="status"></span><span id="resume-position"></span>
       </span>
     </button>
+    <button id="fav-btn" class="nc-icon-btn" title="收藏 (F)">❤</button>
   </div>
   <div class="nc-player-ctrl">
     <div class="nc-ctrl-btns">
@@ -223,15 +230,20 @@
     </div>
   </div>
   <div class="nc-player-extra">
-    <button id="fav-btn" class="nc-icon-btn" title="收藏 (F)">❤</button>
-    <button id="download-btn" class="nc-icon-btn" title="下载">⬇</button>
-    <span aria-hidden="true">🔊</span>
-    <input id="volume-slider" class="volume-slider" aria-label="音量" type="range" min="0" max="1" step="0.01" value="0.8" />
-  </div>
-  <div class="nc-progress">
-    <span id="current-time" class="progress-time">00:00</span>
-    <input id="seek-position" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
-    <span id="total-time" class="progress-time">--:--</span>
+    <span id="player-quality" hidden></span>
+    <details id="volume-menu" class="player-popover">
+      <summary id="volume-summary" aria-label="音量" title="音量"></summary>
+      <div class="player-popover-content volume-controls">
+        <button id="volume-mute" class="nc-icon-btn" type="button" aria-label="静音" title="静音"></button>
+        <input id="volume-slider" class="volume-slider" aria-label="音量" type="range" min="0" max="1" step="0.01" value="0.8">
+      </div>
+    </details>
+    <details id="player-more" class="player-popover">
+      <summary class="player-more-summary" aria-label="更多操作" title="更多操作">···</summary>
+      <div id="player-more-items" class="player-popover-content">
+        <button id="download-btn" class="player-menu-action" type="button">下载当前歌曲</button>
+      </div>
+    </details>
   </div>
 </footer>
 
@@ -2094,8 +2106,7 @@
           showToast(t('toastLyricStyleSwitched'));
         }
         if((e.key==='m'||e.key==='M')&&!typing){
-          state.muted=!state.muted;
-          dom.audio.muted=state.muted;
+          togglePlayerMute();
         }
         if(e.key==='/'&&!typing){e.preventDefault();setNowPlaying(false);dom.searchInput.focus();dom.searchInput.select();}
       });

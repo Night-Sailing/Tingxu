@@ -150,6 +150,7 @@ _MDL_LOCK = threading.Lock()
 _MDL_CLIENTS = {}
 _MDL_READY = False
 _MDL_ERROR = ''
+_MDL_WORK_DIR = r'D:\听序\musicdl_outputs'
 
 
 def _patch_musicdl():
@@ -198,7 +199,10 @@ def mdl_client(sources):
                 return None
             client = MusicClient(
                 music_sources=names,
-                init_music_clients_cfg={n: {'search_size_per_source': 6} for n in names},
+                init_music_clients_cfg={
+                    name: {'search_size_per_source': 6, 'work_dir': _MDL_WORK_DIR}
+                    for name in names
+                },
             )
             _MDL_CLIENTS[key] = client
             return client

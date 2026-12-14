@@ -443,7 +443,7 @@ EXTRA_JS = r'''
       const summary=document.createElement('summary');
       summary.id='playmode-summary';
       details.append(summary,row);
-      document.querySelector('.nc-player-extra').prepend(details);
+      document.querySelector('.nc-ctrl-btns').prepend(details);
       setPlaymodeActive(state.playMode);
       row.addEventListener('click',event=>{
         if(!event.target.closest('.playmode-btn'))return;
@@ -898,11 +898,12 @@ EXTRA_JS = r'''
       heart:'<svg '+SVG_ATTR+'><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1L12 21l7.7-7.6 1.1-1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
       heartOn:'<svg '+SVG_ATTR+'><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1L12 21l7.7-7.6 1.1-1a5.5 5.5 0 0 0 0-7.8z" fill="currentColor"/></svg>',
       download:'<svg '+SVG_ATTR+'><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+      mute:'<svg '+SVG_ATTR+'><polygon points="11 5 6 9 2 9 2 15 6 15 11 19" fill="currentColor" stroke="none"/><path d="m15 9 6 6m0-6-6 6"/></svg>',
       volume:'<svg '+SVG_ATTR+'><polygon points="11 5 6 9 2 9 2 15 6 15 11 19" fill="currentColor" stroke="none"/><path d="M15.4 8.6a5 5 0 0 1 0 6.8"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>'
     };
     function installIcons(){
       const simple={'prev-btn':'prev','play-btn':'play','next-btn':'next',
-        'fav-btn':'heart','download-btn':'download'};
+        'fav-btn':'heart','queue-btn':'queue','volume-summary':'volume'};
       Object.keys(simple).forEach(id=>{
         const el=$(id); if(el)el.innerHTML=ICONS[simple[id]];
       });
@@ -911,8 +912,7 @@ EXTRA_JS = r'''
         b.innerHTML=ICONS[mode.icon];
         b.append(document.createTextNode(mode.label));
       });
-      const vol=document.querySelector('.nc-player-extra > span');
-      if(vol)vol.innerHTML=ICONS.volume;
+      updatePlayerMute();
       // 原逻辑用 textContent 切换 ▶/⏸ 和 ❤/♡，这里盯住内容变化即时换成 SVG
       const watch=(el,decide)=>{
         if(!el)return;
