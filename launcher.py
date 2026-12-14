@@ -456,37 +456,63 @@ def safe_filename(name):
 
 
 def download_one(track, target_dir, info):
-    """下载一首到目标目录。失败不抛，记进 failed 列表。"""
     url = track.get('url') or ''
     src = track.get('src') or ''
-    ext = (track.get('ext') or 'mp3').lower()
+    ext = str(track.get('ext') or 'mp3').lower()
+    if not re.fullmatch(r'[a-z0-9]{1,8}', ext):
+        ext = 'mp3'
     name = track.get('name') or ''
-    if not url:
-        info['failed'].append({'name': name, 'error': 'no url'})
-        return
-    filename = safe_filename(name)
-    if not filename.lower().endswith('.' + ext):
-        filename += '.' + ext
-    path = os.path.join(target_dir, filename)
     info['current'] = name
+    if not url:
+        info['failed'].append({'name': name, 'error': '没有可用的下载地址', 'index': info.get('index', 0)})
+        return
+    stem = safe_filename(name)
+    if stem.lower().endswith('.' + ext):
+        stem = stem[:-(len(ext) + 1)] or 'music'
+    reserved = r'CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]'
+    if re.fullmatch(reserved, stem.split('.')[0], re.I):
+        stem = '_' + stem
     headers = {'User-Agent': UA}
     referer = REFERER_BY_SOURCE.get(src)
     if referer:
         headers['Referer'] = referer
+    temporary = None
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=90) as resp:
             ctype = (resp.headers.get('Content-Type') or '').lower()
             first = resp.read(64 * 1024)
-            if not first or (ctype.startswith('text/') and b'<' in first[:64]):
-                info['failed'].append({'name': name, 'error': 'empty or html'})
-                return
-            with open(path, 'wb') as fh:
+            if not first or ctype.startswith(('text/', 'application/json')) or first.lstrip().lower().startswith((b'<!doctype html', b'<html')):
+                raise ValueError('音源未返回可下载的音频')
+            with tempfile.NamedTemporaryFile(dir=target_dir, suffix='.part', delete=False) as fh:
+                temporary = fh.name
                 fh.write(first)
                 shutil.copyfileobj(resp, fh, 64 * 1024)
+                expected = resp.headers.get('Content-Length')
+                if expected and fh.tell() != int(expected):
+                    raise OSError('音频传输不完整')
+        with _DL_LOCK:
+            index = 1
+            while True:
+                suffix = f' ({index})' if index > 1 else ''
+                path = os.path.join(target_dir, f'{stem}{suffix}.{ext}')
+                if not os.path.lexists(path):
+                    try:
+                        os.rename(temporary, path)
+                        temporary = None
+                        break
+                    except FileExistsError:
+                        pass
+                index += 1
             info['done'] += 1
     except Exception as exc:
-        info['failed'].append({'name': name, 'error': str(exc)[:120]})
+        info['failed'].append({'name': name, 'error': str(exc)[:160], 'index': info.get('index', 0)})
+    finally:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 def run_download_task(task_id, tracks, target_dir):
@@ -494,10 +520,11 @@ def run_download_task(task_id, tracks, target_dir):
     try:
         os.makedirs(target_dir, exist_ok=True)
     except Exception as exc:
-        info['finished'] = True
         info['error'] = '目录不可用：' + str(exc)[:120]
+        info['finished'] = True
         return
-    for track in tracks:
+    for index, track in enumerate(tracks):
+        info['index'] = index
         download_one(track, target_dir, info)
     info['current'] = ''
     info['finished'] = True
@@ -531,7 +558,7 @@ def read_library():
     return values
 
 
-def save_library_value(key, value):
+def validate_library_value(key, value):
     if key not in LIBRARY_KEYS or not isinstance(value, str):
         raise ValueError('Invalid library entry')
     if key.endswith('-v1'):
@@ -541,9 +568,14 @@ def save_library_value(key, value):
         } else dict
         if not isinstance(obj, expected):
             raise ValueError('Invalid library value')
+def save_library_values(updates):
+    if not isinstance(updates, dict) or not updates:
+        raise ValueError('Invalid library entries')
+    for key, value in updates.items():
+        validate_library_value(key, value)
     with LIBRARY_LOCK:
         values = read_library()
-        values[key] = value
+        values.update(updates)
         path = library_path()
         directory = os.path.dirname(path)
         os.makedirs(directory, exist_ok=True)
@@ -563,6 +595,10 @@ def save_library_value(key, value):
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+
+
+def save_library_value(key, value):
+    save_library_values({key: value})
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -828,7 +864,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     self._json({'ok': False, 'error': 'Invalid library size'}, 413)
                     return
                 payload = json.loads(self.rfile.read(length).decode('utf-8'))
-                save_library_value(payload['key'], payload['value'])
+                if 'values' in payload:
+                    save_library_values(payload['values'])
+                else:
+                    save_library_value(payload['key'], payload['value'])
                 self._json({'ok': True})
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 self._json({'ok': False, 'error': str(exc)}, 500)
@@ -838,16 +877,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
+        if (self.headers.get('Origin') != 'http://' + self.headers.get('Host', '')
+                or self.headers.get_content_type() != 'application/json'):
+            self._json({'ok': False}, 403)
+            return
         try:
             length = int(self.headers.get('Content-Length') or 0)
+            if not 0 < length <= 32 * 1024 * 1024:
+                self._json({'ok': False, 'error': '下载任务过大'}, 413)
+                return
             payload = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
             tracks = payload.get('tracks') or []
             target_dir = (payload.get('dir') or DEFAULT_DL_DIR).strip() or DEFAULT_DL_DIR
-            if not tracks:
+            if not isinstance(tracks, list) or not tracks or not all(isinstance(track, dict) for track in tracks):
                 self._json({'ok': False, 'error': 'empty tracks'})
                 return
-            task_id = 'dl-%d-%d' % (int(time.time() * 1000), len(_DL_TASKS))
             with _DL_LOCK:
+                task_id = 'dl-%d-%d' % (int(time.time() * 1000), len(_DL_TASKS))
                 _DL_TASKS[task_id] = {
                     'total': len(tracks), 'done': 0, 'current': '',
                     'failed': [], 'finished': False, 'dir': target_dir, 'error': '',
@@ -947,6 +993,19 @@ def save_window_size(width, height):
         pass
 
 
+class DesktopDialogs:
+    def choose_download_folder(self, current):
+        folder = current if isinstance(current, str) and os.path.isdir(current) else ''
+        selected = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER, directory=folder)
+        return selected[0] if selected else None
+
+    def open_download_folder(self, folder):
+        if not isinstance(folder, str) or not os.path.isdir(folder):
+            return False
+        os.startfile(os.path.abspath(folder))
+        return True
+
+
 def main():
     try:
         webview.settings['ALLOW_DOWNLOADS'] = True
@@ -959,7 +1018,8 @@ def main():
     port = server.server_address[1]
     width, height = load_window_size()
     window = webview.create_window('音乐播放器', 'http://127.0.0.1:%d/index-final.html' % port,
-                                   width=width, height=height, min_size=(900, 600))
+                                   width=width, height=height, min_size=(900, 600),
+                                   js_api=DesktopDialogs())
 
     def keep_window_size():
         # 窗口关闭后再读尺寸会抛异常，这里静默退出

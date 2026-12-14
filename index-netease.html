@@ -128,9 +128,9 @@
 <div class="nc-app">
   <aside class="nc-side">
     <div class="nc-brand"><div class="nc-brand-mark">♪</div><div>音乐播放器</div></div>
-    <div class="nc-nav-item active" data-nav="discover">发现音乐</div>
-    <div class="nc-nav-item" data-nav="list">播放列表</div>
-    <div class="nc-nav-item" data-nav="fav">我的收藏</div>
+    <button type="button" class="nc-nav-item active" data-nav="discover">发现</button>
+    <button type="button" class="nc-nav-item" data-nav="list">搜索</button>
+    <button type="button" class="nc-nav-item" data-nav="fav">我的音乐</button>
     <div class="nc-nav-item" data-nav="my">自建歌单</div>
     <div class="nc-side-sep"></div>
     <button id="new-playlist-btn" class="nc-side-btn">＋ 新建歌单</button>
@@ -211,7 +211,7 @@
   <div class="nc-player-song">
     <div id="track-title" class="nc-song-title">暂未选择歌曲</div>
     <div id="track-artist" class="nc-song-artist"></div>
-    <div id="player-status" class="status-pill">空闲</div>
+    <div id="player-status" class="status-pill" role="status"></div><div id="resume-position"></div>
   </div>
   <div class="nc-player-ctrl">
     <div class="nc-ctrl-btns">
@@ -564,27 +564,26 @@
       const keys=[
         'uid','source','displayIndex','keyword','songid','songMid','qqId','qqSearchKey','qqIndex',
         'jooxIndex','kuwoIndex','playFailures','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
-        'quality','qualityLabel','qqQualityText','jooxQualityText','pay'
+        'quality','qualityLabel','qqQualityText','jooxQualityText','pay','ext','pic','duration'
       ];
       const out={};
       keys.forEach(k=>{
         if(track[k]!==undefined && track[k]!==null && track[k]!=='') out[k]=track[k];
       });
       out.detailsLoaded=false;
-      out.audioUrl=null;
+      out.audioUrl=['migu','qianqian'].includes(track.source) ? track.audioUrl||null : null;
       out.lrc=null;
-      out.lrcUrl=null;
+      out.lrcUrl=['migu','qianqian'].includes(track.source)?track.lrcUrl||null:null;
       return out.uid ? out : null;
     }
 
     function deserializeTrack(raw){
-      if(raw && raw.source === 'migu') return null;
       const track=serializeTrack(raw);
       if(!track) return null;
       track.detailsLoaded=false;
-      track.audioUrl=null;
+      track.audioUrl=track.audioUrl||null;
       track.lrc=null;
-      track.lrcUrl=null;
+      track.lrcUrl=track.lrcUrl||null;
       return track;
     }
 
@@ -604,8 +603,10 @@
     function saveLibraryToStorage(){
       try{
         localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(getLibrarySnapshot()));
+        return true;
       }catch(e){
         console.warn('save library failed', e);
+        return false;
       }
     }
 
@@ -800,6 +801,7 @@
 
       try{
         const res=await fetch(url, {signal:target.signal});
+        if(!res.ok)throw new Error("音源请求失败，HTTP "+res.status);
         const json=await res.json();
         if(!Array.isArray(json))return 0;
 
@@ -833,7 +835,7 @@
           added++;
         });
 
-      }catch(e){console.error('netease(qijieya meting)',e);}
+      }catch(e){console.error('netease(qijieya meting)',e);if(target.signal)throw e;}
       return added;
     }
 
@@ -849,6 +851,7 @@
 
     try {
         const res = await fetch(url, {signal:target.signal});
+        if(!res.ok)throw new Error("音源请求失败，HTTP "+res.status);
         const json = await res.json();
 
         // 兼容：既支持直接数组，也支持 { data: [...] } 这种包装
@@ -914,7 +917,7 @@
         });
     } catch (e) {
         console.error('qq search (tang)', e);
-    }
+    if(target.signal)throw e;}
 
     return added;
     }
@@ -925,6 +928,7 @@
       let added=0;
       try{
         const res=await fetch(url, {signal:target.signal});
+        if(!res.ok)throw new Error("音源请求失败，HTTP "+res.status);
         const json=await res.json();
         const data=Array.isArray(json?.data) ? json.data : [];
         if(!data.length) return 0;
@@ -963,7 +967,7 @@
         });
       }catch(e){
         console.error('kuwo search (OIAPI)',e);
-      }
+      if(target.signal)throw e;}
       return added;
     }
 
@@ -976,6 +980,7 @@
       let added=0;
       try{
         const res=await fetch(url, {signal:target.signal});
+        if(!res.ok)throw new Error("音源请求失败，HTTP "+res.status);
         const json=await res.json();
         const songs=json && json.code===200 && json.data && Array.isArray(json.data.songs) ? json.data.songs : [];
         songs.slice(0, limit || songs.length).forEach((it, idx)=>{
@@ -1012,59 +1017,60 @@
         });
       }catch(e){
         console.error('joox search',e);
-      }
+      if(target.signal)throw e;}
       return added;
     }
 
     // ===================== 聚合搜索 =====================
 
+    let searchRequest = null;
     async function searchAllSources(reset){
-      if(!state.searchKeyword){showToast(t('toastNeedKeyword'));return;}
-      const enabled=Object.keys(state.enabledSources).filter(k=>state.enabledSources[k]);
-      if(!enabled.length){showToast(t('searchStatusNoSource'));return;}
-      state.searchInProgress=true;
-      dom.searchStatus.textContent=t('searchStatusSearching');
-
+      const keyword = state.searchKeyword;
+      if(!keyword){showToast(t('toastNeedKeyword'));return;}
+      const sources = Object.keys(state.enabledSources).filter(key=>state.enabledSources[key]);
+      if(!sources.length){showToast(t('searchStatusNoSource'));return;}
+      if(!reset && state.searchInProgress)return;
       if(reset){
-        Object.keys(state.perSourceCurrentLimit)
-          .forEach(k=>state.perSourceCurrentLimit[k]=state.perSourceLimit);
-        Object.keys(state.perSourcePage).forEach(k=>state.perSourcePage[k]=1);
-
-        state.searchResults=[];
-        state.trackMap.clear();
+        searchRequest?.abort();
+        searchRequest = new AbortController();
+        state.searchResults = [];
+        state.trackMap = new Map();
+        Object.keys(state.perSourceCurrentLimit).forEach(key=>state.perSourceCurrentLimit[key]=state.perSourceLimit);
+        Object.keys(state.perSourcePage).forEach(key=>state.perSourcePage[key]=1);
         state.noMoreResults=false;
+        renderMiniSearchList();
       }
-
-      const kw=state.searchKeyword;
-      const tasks=[];
-      for(const s of enabled){
-        const limit=state.perSourceCurrentLimit[s]||state.perSourceLimit;
-        if(s==='netease')tasks.push(searchNetease(kw, state.perSourcePage.netease || 1, state.perSourceLimit));
-        if(s==='qq')tasks.push(searchQQ(kw,limit));
-        if(s==='kuwo')tasks.push(searchKuwo(kw,limit));
-        if(s==='joox')tasks.push(searchJoox(kw,limit));
-      }
-      let added=0;
-      try{
-        const res=await Promise.all(tasks);
-        added=res.reduce((a,b)=>a+(b||0),0);
-      }catch(e){
-        console.error(e);
-        showToast(t('toastSearchError'));
-      }
-
+      const request = searchRequest || (searchRequest = new AbortController());
+      const target = {searchResults:state.searchResults, trackMap:state.trackMap,
+        signal:AbortSignal.any([request.signal,AbortSignal.timeout(15000)])};
+      const isCurrent = ()=>request===searchRequest && target.searchResults===state.searchResults;
+      const searches = {
+        netease:()=>searchNetease(keyword,state.perSourcePage.netease||1,state.perSourceLimit,target),
+        qq:()=>searchQQ(keyword,state.perSourceCurrentLimit.qq,target),
+        kuwo:()=>searchKuwo(keyword,state.perSourceCurrentLimit.kuwo,target),
+        joox:()=>searchJoox(keyword,state.perSourceCurrentLimit.joox,target)
+      };
+      state.searchInProgress=true;
+      dom.searchStatus.textContent='正在搜索…';
+      let failed=0;
+      const counts=await Promise.all(sources.map(async source=>{
+        try{
+          return await searches[source]();
+        }catch(error){
+          if(isCurrent())failed++;
+          return 0;
+        }finally{
+          if(isCurrent()){
+            updateSearchSummary('正在搜索');
+            renderMiniSearchList();
+          }
+        }
+      }));
+      if(!isCurrent())return;
       state.searchInProgress=false;
-      dom.searchStatus.textContent=t('searchStatusDone');
-      dom.searchCount.textContent=state.searchResults.length.toString();
-      renderMiniSearchList();
-      renderPlaylistList();
-      if(!state.currentTrack && state.searchResults.length){
-        playFromList('results',0);
-      }
-      if(!reset){
-        if(added===0){state.noMoreResults=true;showToast(t('toastNoMore'));}
-        else state.noMoreResults=false;
-      }
+      if(!reset)state.noMoreResults=!failed && counts.every(count=>!count);
+      updateSearchSummary(failed ? (failed===sources.length?'音源暂不可用，请重试':'部分音源暂不可用') : '');
+      if(reset)maybeAutoDeepSearch();
     }
 
     // ===================== 各平台详情 =====================
@@ -1314,9 +1320,18 @@
       }
     }
 
-    async function ensureTrackDetails(track){
+    async function ensureTrackDetails(track,showStatus=true){
+      if(track.audioUrl && ['migu','qianqian'].includes(track.source)){
+        if(!track.lrc&&track.lrcUrl){
+          try{
+            const res=await fetch(track.lrcUrl,{signal:AbortSignal.timeout(6000)});
+            if(res.ok)track.lrc=await res.text();
+          }catch(error){console.warn('Lyrics unavailable',track.source,error);}
+        }
+        return;
+      }
       if(track.detailsLoaded && track.audioUrl && (track.lrc || !track.lrcUrl)) return;
-      dom.playerStatus.textContent=t('playerStatusLoading');
+      if(showStatus)dom.playerStatus.textContent=t('playerStatusLoading');
       if(track.source==='netease') await fetchNeteaseDetails(track);
       else if(track.source==='kuwo') await fetchKuwoDetails(track);
       else if(track.source==='joox') await fetchJooxDetails(track);
@@ -1406,12 +1421,14 @@
 
     function isFavorite(track){
       if(!track)return false;
-      return state.favorites.some(x=>x.uid===track.uid);
+      return state.favorites.some(x=>trackIdentity(x)===trackIdentity(track));
     }
     function updateMainFavButton(){
       const tr=state.currentTrack;
       const active=isFavorite(tr);
       dom.favBtn.classList.toggle('btn-fav-active',active);
+      dom.favBtn.setAttribute('aria-pressed',String(active));
+      dom.favBtn.setAttribute('aria-label',active?'取消收藏当前歌曲':'收藏当前歌曲');
     }
 
     async function playTrack(track,context){
@@ -1547,18 +1564,12 @@
     }
 
     function toggleFavoriteCurrent(){
-      const tr=state.currentTrack; if(!tr)return;
-      const i=state.favorites.findIndex(x=>x.uid===tr.uid);
-      if(i>=0){state.favorites.splice(i,1);showToast(t('toastRemovedFavorite'));}
-      else{state.favorites.push(tr);showToast(t('toastAddedFavorite'));}
-      saveLibraryToStorage();
-      updateMainFavButton();
-      renderPlaylistList();
+      toggleTrackFavorite(state.currentTrack);
     }
 
     function handleDownloadCurrent(){
       const tr=state.currentTrack;
-      if(!tr||!tr.audioUrl){showToast(t('toastDownloadNotReady'));return;}
+      if(!tr){showToast(t('toastDownloadNotReady'));return;}
       window.open(tr.audioUrl,'_blank');
     }
 
@@ -1625,40 +1636,9 @@
     // ===================== 搜索结果 / 播放列表渲染 =====================
 
     function renderMiniSearchList(){
-      const wrap=dom.searchMiniList;
-      wrap.innerHTML='';
-      const out=getInterleavedSearchList();
-      out.forEach((track,i)=>{
-        const item=document.createElement('div');
-        item.className='search-mini-item ripple-target';
-        const meta=document.createElement('div');
-        meta.className='mini-meta-main';
-        const tt=document.createElement('div');
-        tt.className='mini-title'; tt.textContent=track.title||'Unknown';
-        const ar=document.createElement('div');
-        ar.className='mini-artist'; ar.textContent=track.artist||'';
-        meta.appendChild(tt);meta.appendChild(ar);
-        const right=document.createElement('div');
-        right.className='mini-right';
-        const badge=document.createElement('div');
-        badge.className='mini-badge'; badge.textContent='#'+(i+1);
-        const src=document.createElement('div');
-        src.className='mini-source';
-        const dot=document.createElement('span');
-        dot.className='source-dot '+track.source;
-        const key=sourceLabelKey(track.source);
-        const txt=document.createElement('span');
-        txt.textContent=t(key);
-        src.appendChild(dot);src.appendChild(txt);
-        right.appendChild(badge);right.appendChild(src);
-        item.appendChild(meta);item.appendChild(right);
-        item.addEventListener('click',()=>{
-          const visible=getInterleavedSearchList();
-          const idx=visible.findIndex(x=>x.uid===track.uid);
-          playFromList('results',idx);
-        });
-        wrap.appendChild(item);
-      });
+      const tracks=getInterleavedSearchList();
+      renderTrackList(dom.searchMiniList,tracks,index=>playFromList('results',index));
+      if(!tracks.length)dom.searchMiniList.textContent='';
     }
 
     function updatePlaylistInfoLabel(){
@@ -1808,6 +1788,7 @@
       return !state.searchInProgress && !state.noMoreResults;
     }
     function requestMoreResults(){
+      if(!state.searchKeyword||!canAutoLoadMore())return;
       const enabled=Object.keys(state.enabledSources).filter(k=>state.enabledSources[k]);
       if(!enabled.length)return;
 
@@ -1981,14 +1962,17 @@
       });
 
       dom.searchBtn.addEventListener('click',()=>{
-        state.searchKeyword=dom.searchInput.value.trim(); state.noMoreResults=false;
-        searchAllSources(true);
+        const keyword=dom.searchInput.value.trim();
+        if(!keyword){showToast(t('toastNeedKeyword'));return;}
+        state.searchKeyword=keyword;
+        void searchAllSources(true);
       });
       dom.searchInput.addEventListener('keydown',e=>{
-        if(e.key==='Enter'){
-          state.searchKeyword=dom.searchInput.value.trim();
-          state.noMoreResults=false;
-          searchAllSources(true);
+        if(e.key==='Enter'&&!e.isComposing){
+          const keyword=dom.searchInput.value.trim();
+          if(!keyword){showToast(t('toastNeedKeyword'));return;}
+          state.searchKeyword=keyword;
+          void searchAllSources(true);
         }
       });
 
@@ -2000,21 +1984,7 @@
         state.perSourceLimit=parseInt(dom.limitSelect.value,10)||10;
       });
 
-      dom.loadMoreBtn.addEventListener('click',()=>{
-        const enabled=Object.keys(state.enabledSources).filter(k=>state.enabledSources[k]);
-        if(!enabled.length){showToast(t('searchStatusNoSource'));return;}
-
-        enabled.forEach(s=>{
-          if(s==='netease'){
-            state.perSourcePage.netease = (state.perSourcePage.netease || 1) + 1;
-          }else{
-            state.perSourceCurrentLimit[s]=(state.perSourceCurrentLimit[s]||state.perSourceLimit)+state.perSourceLimit;
-          }
-        });
-
-        state.noMoreResults=false;
-        searchAllSources(false);
-      });
+      dom.loadMoreBtn.addEventListener('click',requestMoreResults);
 
       dom.searchMiniList.addEventListener('scroll',()=>{
         if(!canAutoLoadMore())return;
@@ -2069,7 +2039,7 @@
       });
       dom.audio.addEventListener('ended',()=>{
         audioLevel = 0;
-        playNext('next');
+        playNext('next',true);
       });
 
       dom.progressWrapper.addEventListener('click',e=>{
@@ -2082,18 +2052,7 @@
       document.querySelectorAll('.playlist-tab').forEach(tab=>{
         tab.addEventListener('click',()=>{
           document.querySelectorAll('.playlist-tab').forEach(el=>el.classList.toggle('active',el===tab));
-          const tName=tab.dataset.tab;
-          if(tName==='results'){
-            state.playContext.type='results';state.playContext.playlistId=null;
-          }else if(tName==='favorites'){
-            state.playContext.type='favorites';state.playContext.playlistId=null;
-          }else{
-            state.playContext.type='playlist';
-            if(state.playlists.length&&!state.playContext.playlistId)state.playContext.playlistId=state.playlists[0].id;
-          }
           renderPlaylistList();
-          const list=getActiveList();
-          if(!state.currentTrack && list.length) playFromList(state.playContext.type,0,state.playContext.playlistId);
         });
       });
 
@@ -2128,7 +2087,7 @@
 
       document.addEventListener('keydown',e=>{
         const tag=document.activeElement.tagName.toLowerCase();
-        const typing=(tag==='input'||tag==='textarea');
+        const typing=(tag==='input'||tag==='textarea'||tag==='select'||document.activeElement.isContentEditable||e.isComposing);
         const playlistOpen=dom.playlistModal.classList.contains('show');
         const shortcutOpen=dom.shortcutModal.classList.contains('show');
 
@@ -2142,11 +2101,11 @@
           return;
         }
 
-        if(e.code==='Space'&&!typing){e.preventDefault();togglePlayPause();}
+        if(e.code==='Space'&&!typing&&!['button','summary','a'].includes(tag)){e.preventDefault();togglePlayPause();}
         if(e.key==='ArrowRight'&&!typing){dom.audio.currentTime=(dom.audio.currentTime||0)+5;}
         if(e.key==='ArrowLeft'&&!typing){dom.audio.currentTime=Math.max(0,(dom.audio.currentTime||0)-5);}
-        if(e.key==='ArrowUp'&&!typing){dom.audio.volume=Math.min(1,(dom.audio.volume||0)+0.05);dom.volumeSlider.value=dom.audio.volume;}
-        if(e.key==='ArrowDown'&&!typing){dom.audio.volume=Math.max(0,(dom.audio.volume||0)-0.05);dom.volumeSlider.value=dom.audio.volume;}
+        if(e.key==='ArrowUp'&&!typing){dom.audio.volume=Math.min(1,(dom.audio.volume||0)+0.05);dom.volumeSlider.value=dom.audio.volume;savePref('volume',dom.audio.volume);}
+        if(e.key==='ArrowDown'&&!typing){dom.audio.volume=Math.max(0,(dom.audio.volume||0)-0.05);dom.volumeSlider.value=dom.audio.volume;savePref('volume',dom.audio.volume);}
         if((e.key==='n'||e.key==='N')&&!typing)playNext('next');
         if((e.key==='p'||e.key==='P')&&!typing)playNext('prev');
         if((e.key==='f'||e.key==='F')&&!typing)toggleFavoriteCurrent();
