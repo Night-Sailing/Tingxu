@@ -187,7 +187,7 @@ html = html.replace('</style>', EXTRA_CSS + '\n</style>', 1)
 # 工具栏和标签栏加 id
 assert '<div class="nc-toolbar">' in html
 html = html.replace('<div class="nc-toolbar">', '''<div id="nc-toolbar" class="nc-toolbar">
-      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>''', 1)
+      <div class="window-drag-space" aria-hidden="true"></div>''', 1)
 assert '<div class="nc-tabs">' in html
 html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs hidden">', 1)
 
@@ -1722,7 +1722,7 @@ now_playing = '''<section id="now-playing" aria-label="正在播放" hidden>
       <button id="now-playing-back" type="button" aria-label="收起播放页" title="收起播放页 (Esc)">
         <span class="cover-toggle-icon" aria-hidden="true"></span>
       </button>
-      <div class="window-drag-space pywebview-drag-region" aria-hidden="true"></div>
+      <div class="window-drag-space" aria-hidden="true"></div>
     </header>
     <div class="now-playing-content">
       <div class="now-playing-album">

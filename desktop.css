@@ -35,15 +35,15 @@
     position: relative; padding-right: 156px;
   }
   .window-controls-ready .nc-toolbar .nc-search-row {
-    position: relative; z-index: 1; width: min(620px, 85%);
+    position: relative; z-index: 1; width: min(620px, 85%); app-region: no-drag;
   }
   .window-drag-space { display: none; }
   .window-controls-ready .nc-toolbar > .window-drag-space,
   .window-controls-ready .now-playing-header > .window-drag-space {
-    display: block; position: absolute; inset: 0 145px 0 0; user-select: none;
+    display: block; position: absolute; inset: 0 145px 0 0; app-region: drag; user-select: none;
   }
   .window-controls-ready .now-playing-header { position: relative; }
-  #now-playing-back { position: relative; z-index: 1; }
+  #now-playing-back { position: relative; z-index: 1; app-region: no-drag; }
   .window-controls { position: absolute; z-index: 19; display: flex; top: 0; right: 0; }
   .window-controls button {
     display: grid; place-items: center; width: 44px; height: var(--window-controls-height); padding: 0;
@@ -229,7 +229,7 @@
     flex: 0 0 345px; display: flex; flex-direction: column; min-width: 0; position: relative;
     overflow: hidden; z-index: 12; padding: 20px 15px; background: var(--surface); border-left: 1px solid var(--line);
   }
-  .window-controls-ready #desk-panel { margin-top: var(--window-controls-height); }
+  .window-controls-ready #desk-panel { margin-top: var(--window-controls-height); app-region: no-drag; }
   #desk-panel > section { display: flex; flex-direction: column; min-height: 0; }
   #desk-panel h2 { padding: 1px 37px 10px 4px; margin: 0; font-size: 19px; color: var(--ink); }
   #desk-panel h2 small { font-size: 12px; color: var(--secondary); padding-left: 6px; font-weight: 500; }

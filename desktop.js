@@ -723,9 +723,6 @@
         savePlaybackSession();
         bridge.close_window();
       });
-      for(const area of document.querySelectorAll('.window-drag-space')){
-        area.addEventListener('dblclick',toggle);
-      }
       let resizeTimer;
       window.addEventListener('resize',()=>{
         clearTimeout(resizeTimer);

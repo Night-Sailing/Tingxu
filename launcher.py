@@ -993,6 +993,16 @@ def center_startup_window(window):
     form.SetBounds(x, y, width, height)
 
     install_window_frame(window)
+    webview_control = form.webview
+    if webview_control.CoreWebView2:
+        webview_control.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
+    else:
+        webview_control.CoreWebView2InitializationCompleted += enable_native_drag
+
+
+def enable_native_drag(sender, args):
+    if args.IsSuccess:
+        sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
 
 
 def install_window_frame(window):
