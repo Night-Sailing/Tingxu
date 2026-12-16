@@ -11,6 +11,7 @@
     --green: #245d49;
     --green-deep: #184637;
     --player-height: 76px;
+    --window-controls-height: 34px;
   }
   [hidden] { display: none !important; }
   body { background: var(--paper); color: var(--ink); font: 14px "Inter", "Microsoft YaHei UI", sans-serif; }
@@ -45,7 +46,7 @@
   #now-playing-back { position: relative; z-index: 1; }
   .window-controls { position: absolute; z-index: 19; display: flex; top: 0; right: 0; }
   .window-controls button {
-    display: grid; place-items: center; width: 44px; height: 34px; padding: 0;
+    display: grid; place-items: center; width: 44px; height: var(--window-controls-height); padding: 0;
     border: 0; background: transparent; color: var(--secondary); cursor: default;
   }
   .window-controls button:hover { background: #7b8b8022; color: var(--ink); }
@@ -224,17 +225,36 @@
   }
   #seek-position:hover ~ #seek-preview, #seek-position:focus-visible ~ #seek-preview { visibility: visible; }
   input[type="range"] { accent-color: var(--green); }
-  #desk-panel { flex: 0 0 345px; background: var(--surface); border-left: 1px solid var(--line); min-width: 0; position: relative; overflow: auto; z-index: 12; padding: 20px 15px; }
+  #desk-panel {
+    flex: 0 0 345px; display: flex; flex-direction: column; min-width: 0; position: relative;
+    overflow: hidden; z-index: 12; padding: 20px 15px; background: var(--surface); border-left: 1px solid var(--line);
+  }
+  .window-controls-ready #desk-panel { margin-top: var(--window-controls-height); }
+  #desk-panel > section { display: flex; flex-direction: column; min-height: 0; }
   #desk-panel h2 { padding: 1px 37px 10px 4px; margin: 0; font-size: 19px; color: var(--ink); }
   #desk-panel h2 small { font-size: 12px; color: var(--secondary); padding-left: 6px; font-weight: 500; }
   #queue-close { position: absolute; top: 13px; right: 13px; font-size: 18px; padding: 3px 9px; }
-  #queue-items, #download-items { color: var(--secondary); }
-  .desk-queue-row { display: flex; align-items: center; min-height: 39px; border-bottom: 1px solid var(--line); border-radius: 5px; }
+  #queue-items, #download-items { color: var(--secondary); overflow: auto; overscroll-behavior: contain; }
+  #queue-items { scrollbar-gutter: stable; }
+  .desk-queue-row { position: relative; display: flex; align-items: center; min-height: 39px; border-bottom: 1px solid var(--line); border-radius: 5px; }
   .desk-queue-row.is-current { background: var(--mint); }
   .desk-queue-title { flex: 1 1 0; padding: 7px 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
   .desk-queue-row.is-current .desk-queue-title { font-weight: 700; color: var(--green-deep); }
-  .desk-queue-icon { flex: none; width: 25px; border: 0; border-radius: 5px; background: transparent; color: var(--green-deep); font-size: 14px; cursor: pointer; }
-  .desk-queue-icon:hover { background: var(--mint); }
+  .desk-queue-title[draggable="true"] { cursor: grab; user-select: none; }
+  .desk-queue-title[draggable="true"]:active { cursor: grabbing; }
+  .desk-queue-row.is-dragging { opacity: .45; }
+  .desk-queue-row:is(.drop-before, .drop-after)::after {
+    content: ""; position: absolute; inset-inline: 0; height: 2px;
+    border-radius: 2px; background: var(--green); pointer-events: none;
+  }
+  .desk-queue-row.drop-before::after { top: 0; }
+  .desk-queue-row.drop-after::after { bottom: 0; }
+  .desk-queue-remove {
+    flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+    border: 0; border-radius: 5px; background: transparent; color: var(--secondary); cursor: pointer;
+  }
+  .desk-queue-remove svg { width: 16px; height: 16px; }
+  .desk-queue-remove:is(:hover, :focus-visible) { background: #f9e9e6; color: #a93226; }
   button:disabled { opacity: .45; cursor: default; }
   .desk-download-card { padding: 13px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .desk-download-card strong { color: var(--ink); }

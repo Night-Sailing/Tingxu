@@ -138,6 +138,74 @@
       showToast(index<0?'已收藏歌曲':'已取消收藏歌曲');
     }
 
+    function setupQueueReordering(){
+      const host=$('queue-items');
+      let draggedRow=null;
+      let dropRow=null;
+
+      function clearDropMarker(){
+        dropRow?.classList.remove('drop-before','drop-after');
+        dropRow=null;
+      }
+
+      function finishDrag(){
+        draggedRow?.classList.remove('is-dragging');
+        draggedRow=null;
+        clearDropMarker();
+      }
+
+      function dropAfter(row,event){
+        const bounds=row.getBoundingClientRect();
+        return event.clientY>=bounds.top+bounds.height/2;
+      }
+
+      host.addEventListener('dragstart',event=>{
+        if(!event.target.matches('.desk-queue-title[draggable="true"]'))return;
+        finishDrag();
+        draggedRow=event.target.closest('.desk-queue-row');
+        event.dataTransfer.effectAllowed='move';
+        event.dataTransfer.setData('text/plain',event.target.textContent);
+        const bounds=draggedRow.getBoundingClientRect();
+        event.dataTransfer.setDragImage(draggedRow,event.clientX-bounds.left,event.clientY-bounds.top);
+        draggedRow.classList.add('is-dragging');
+        event.target.addEventListener('dragend',finishDrag,{once:true});
+      });
+      host.addEventListener('dragover',event=>{
+        if(!draggedRow?.isConnected)return;
+        const row=event.target.closest('.desk-queue-row');
+        clearDropMarker();
+        if(!row||row===draggedRow)return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect='move';
+        dropRow=row;
+        dropRow.classList.add(dropAfter(row,event)?'drop-after':'drop-before');
+      });
+      host.addEventListener('dragleave',event=>{
+        if(!host.contains(event.relatedTarget))clearDropMarker();
+      });
+      host.addEventListener('drop',event=>{
+        if(!draggedRow?.isConnected)return;
+        event.preventDefault();
+        const row=event.target.closest('.desk-queue-row');
+        const from=Number(draggedRow.dataset.index);
+        finishDrag();
+        if(!row)return;
+        const target=Number(row.dataset.index);
+        const insertAt=target+(dropAfter(row,event)?1:0);
+        const to=insertAt-(from<insertAt?1:0);
+        if(from===to)return;
+        const tracks=getActiveList();
+        const [track]=tracks.splice(from,1);
+        tracks.splice(to,0,track);
+        const current=state.playContext.index;
+        if(current===from)state.playContext.index=to;
+        else if(from<current&&current<=to)state.playContext.index=current-1;
+        else if(to<=current&&current<from)state.playContext.index=current+1;
+        savePlaybackSession(true);
+        renderQueue();
+      });
+    }
+
     function renderQueue(){
       const host=$('queue-items');
       if(!host)return;
@@ -153,25 +221,14 @@
       tracks.forEach((track,index)=>{
         const row=document.createElement('div');
         row.className='desk-queue-row'+(index===current?' is-current':'');
+        row.dataset.index=index;
         const failed=queueFailures.has(trackIdentity(track));
         const title=action((track.title||'未知歌曲')+(track.artist?' · '+track.artist:''),()=>playQueueIndex(index),'desk-queue-title');
         title.title=title.textContent;
+        title.draggable=tracks.length>1;
         row.append(title);
         if(failed)row.append(action('重试',()=>playQueueIndex(index)));
-        for(const [symbol,label,offset] of [['↑','上移',-1],['↓','下移',1]]){
-          const move=action(symbol,()=>{
-            const target=index+offset;
-            [tracks[index],tracks[target]]=[tracks[target],tracks[index]];
-            if(current===index)state.playContext.index=target;
-            else if(current===target)state.playContext.index=index;
-            savePlaybackSession(true);
-            renderQueue();
-          },'desk-queue-icon');
-          move.setAttribute('aria-label',label+' '+track.title);
-          move.disabled=index+offset<0||index+offset>=tracks.length;
-          row.append(move);
-        }
-        const remove=action('×',()=>{
+        const remove=action('',()=>{
           if(track===state.playContext.next)state.playContext.next=null;
           tracks.splice(index,1);
           if(index<current)state.playContext.index=current-1;
@@ -180,8 +237,10 @@
             else clearQueuePlayback();
           }else savePlaybackSession(true);
           renderQueue();
-        },'desk-queue-icon');
-        remove.setAttribute('aria-label','从队列移除 '+track.title);
+        },'desk-queue-remove');
+        remove.innerHTML=ICONS.trash;
+        remove.title='从队列移除';
+        remove.setAttribute('aria-label','从队列移除 '+(track.title||'未知歌曲'));
         row.append(remove);
         rows.append(row);
       });
@@ -679,6 +738,7 @@
     function setupDesktop(){
       if(window.pywebview?.api?.toggle_window_maximized)setupWindowControls();
       else window.addEventListener('pywebviewready',setupWindowControls,{once:true});
+      setupQueueReordering();
       const playerExtra=document.querySelector('.nc-player-extra');
       const queue=action('',openQueue,'nc-icon-btn');
       queue.title='播放队列';

@@ -301,6 +301,7 @@
     --green: #245d49;
     --green-deep: #184637;
     --player-height: 76px;
+    --window-controls-height: 34px;
   }
   [hidden] { display: none !important; }
   body { background: var(--paper); color: var(--ink); font: 14px "Inter", "Microsoft YaHei UI", sans-serif; }
@@ -335,7 +336,7 @@
   #now-playing-back { position: relative; z-index: 1; }
   .window-controls { position: absolute; z-index: 19; display: flex; top: 0; right: 0; }
   .window-controls button {
-    display: grid; place-items: center; width: 44px; height: 34px; padding: 0;
+    display: grid; place-items: center; width: 44px; height: var(--window-controls-height); padding: 0;
     border: 0; background: transparent; color: var(--secondary); cursor: default;
   }
   .window-controls button:hover { background: #7b8b8022; color: var(--ink); }
@@ -514,17 +515,36 @@
   }
   #seek-position:hover ~ #seek-preview, #seek-position:focus-visible ~ #seek-preview { visibility: visible; }
   input[type="range"] { accent-color: var(--green); }
-  #desk-panel { flex: 0 0 345px; background: var(--surface); border-left: 1px solid var(--line); min-width: 0; position: relative; overflow: auto; z-index: 12; padding: 20px 15px; }
+  #desk-panel {
+    flex: 0 0 345px; display: flex; flex-direction: column; min-width: 0; position: relative;
+    overflow: hidden; z-index: 12; padding: 20px 15px; background: var(--surface); border-left: 1px solid var(--line);
+  }
+  .window-controls-ready #desk-panel { margin-top: var(--window-controls-height); }
+  #desk-panel > section { display: flex; flex-direction: column; min-height: 0; }
   #desk-panel h2 { padding: 1px 37px 10px 4px; margin: 0; font-size: 19px; color: var(--ink); }
   #desk-panel h2 small { font-size: 12px; color: var(--secondary); padding-left: 6px; font-weight: 500; }
   #queue-close { position: absolute; top: 13px; right: 13px; font-size: 18px; padding: 3px 9px; }
-  #queue-items, #download-items { color: var(--secondary); }
-  .desk-queue-row { display: flex; align-items: center; min-height: 39px; border-bottom: 1px solid var(--line); border-radius: 5px; }
+  #queue-items, #download-items { color: var(--secondary); overflow: auto; overscroll-behavior: contain; }
+  #queue-items { scrollbar-gutter: stable; }
+  .desk-queue-row { position: relative; display: flex; align-items: center; min-height: 39px; border-bottom: 1px solid var(--line); border-radius: 5px; }
   .desk-queue-row.is-current { background: var(--mint); }
   .desk-queue-title { flex: 1 1 0; padding: 7px 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
   .desk-queue-row.is-current .desk-queue-title { font-weight: 700; color: var(--green-deep); }
-  .desk-queue-icon { flex: none; width: 25px; border: 0; border-radius: 5px; background: transparent; color: var(--green-deep); font-size: 14px; cursor: pointer; }
-  .desk-queue-icon:hover { background: var(--mint); }
+  .desk-queue-title[draggable="true"] { cursor: grab; user-select: none; }
+  .desk-queue-title[draggable="true"]:active { cursor: grabbing; }
+  .desk-queue-row.is-dragging { opacity: .45; }
+  .desk-queue-row:is(.drop-before, .drop-after)::after {
+    content: ""; position: absolute; inset-inline: 0; height: 2px;
+    border-radius: 2px; background: var(--green); pointer-events: none;
+  }
+  .desk-queue-row.drop-before::after { top: 0; }
+  .desk-queue-row.drop-after::after { bottom: 0; }
+  .desk-queue-remove {
+    flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+    border: 0; border-radius: 5px; background: transparent; color: var(--secondary); cursor: pointer;
+  }
+  .desk-queue-remove svg { width: 16px; height: 16px; }
+  .desk-queue-remove:is(:hover, :focus-visible) { background: #f9e9e6; color: #a93226; }
   button:disabled { opacity: .45; cursor: default; }
   .desk-download-card { padding: 13px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .desk-download-card strong { color: var(--ink); }
@@ -2267,6 +2287,74 @@
       showToast(index<0?'已收藏歌曲':'已取消收藏歌曲');
     }
 
+    function setupQueueReordering(){
+      const host=$('queue-items');
+      let draggedRow=null;
+      let dropRow=null;
+
+      function clearDropMarker(){
+        dropRow?.classList.remove('drop-before','drop-after');
+        dropRow=null;
+      }
+
+      function finishDrag(){
+        draggedRow?.classList.remove('is-dragging');
+        draggedRow=null;
+        clearDropMarker();
+      }
+
+      function dropAfter(row,event){
+        const bounds=row.getBoundingClientRect();
+        return event.clientY>=bounds.top+bounds.height/2;
+      }
+
+      host.addEventListener('dragstart',event=>{
+        if(!event.target.matches('.desk-queue-title[draggable="true"]'))return;
+        finishDrag();
+        draggedRow=event.target.closest('.desk-queue-row');
+        event.dataTransfer.effectAllowed='move';
+        event.dataTransfer.setData('text/plain',event.target.textContent);
+        const bounds=draggedRow.getBoundingClientRect();
+        event.dataTransfer.setDragImage(draggedRow,event.clientX-bounds.left,event.clientY-bounds.top);
+        draggedRow.classList.add('is-dragging');
+        event.target.addEventListener('dragend',finishDrag,{once:true});
+      });
+      host.addEventListener('dragover',event=>{
+        if(!draggedRow?.isConnected)return;
+        const row=event.target.closest('.desk-queue-row');
+        clearDropMarker();
+        if(!row||row===draggedRow)return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect='move';
+        dropRow=row;
+        dropRow.classList.add(dropAfter(row,event)?'drop-after':'drop-before');
+      });
+      host.addEventListener('dragleave',event=>{
+        if(!host.contains(event.relatedTarget))clearDropMarker();
+      });
+      host.addEventListener('drop',event=>{
+        if(!draggedRow?.isConnected)return;
+        event.preventDefault();
+        const row=event.target.closest('.desk-queue-row');
+        const from=Number(draggedRow.dataset.index);
+        finishDrag();
+        if(!row)return;
+        const target=Number(row.dataset.index);
+        const insertAt=target+(dropAfter(row,event)?1:0);
+        const to=insertAt-(from<insertAt?1:0);
+        if(from===to)return;
+        const tracks=getActiveList();
+        const [track]=tracks.splice(from,1);
+        tracks.splice(to,0,track);
+        const current=state.playContext.index;
+        if(current===from)state.playContext.index=to;
+        else if(from<current&&current<=to)state.playContext.index=current-1;
+        else if(to<=current&&current<from)state.playContext.index=current+1;
+        savePlaybackSession(true);
+        renderQueue();
+      });
+    }
+
     function renderQueue(){
       const host=$('queue-items');
       if(!host)return;
@@ -2282,25 +2370,14 @@
       tracks.forEach((track,index)=>{
         const row=document.createElement('div');
         row.className='desk-queue-row'+(index===current?' is-current':'');
+        row.dataset.index=index;
         const failed=queueFailures.has(trackIdentity(track));
         const title=action((track.title||'未知歌曲')+(track.artist?' · '+track.artist:''),()=>playQueueIndex(index),'desk-queue-title');
         title.title=title.textContent;
+        title.draggable=tracks.length>1;
         row.append(title);
         if(failed)row.append(action('重试',()=>playQueueIndex(index)));
-        for(const [symbol,label,offset] of [['↑','上移',-1],['↓','下移',1]]){
-          const move=action(symbol,()=>{
-            const target=index+offset;
-            [tracks[index],tracks[target]]=[tracks[target],tracks[index]];
-            if(current===index)state.playContext.index=target;
-            else if(current===target)state.playContext.index=index;
-            savePlaybackSession(true);
-            renderQueue();
-          },'desk-queue-icon');
-          move.setAttribute('aria-label',label+' '+track.title);
-          move.disabled=index+offset<0||index+offset>=tracks.length;
-          row.append(move);
-        }
-        const remove=action('×',()=>{
+        const remove=action('',()=>{
           if(track===state.playContext.next)state.playContext.next=null;
           tracks.splice(index,1);
           if(index<current)state.playContext.index=current-1;
@@ -2309,8 +2386,10 @@
             else clearQueuePlayback();
           }else savePlaybackSession(true);
           renderQueue();
-        },'desk-queue-icon');
-        remove.setAttribute('aria-label','从队列移除 '+track.title);
+        },'desk-queue-remove');
+        remove.innerHTML=ICONS.trash;
+        remove.title='从队列移除';
+        remove.setAttribute('aria-label','从队列移除 '+(track.title||'未知歌曲'));
         row.append(remove);
         rows.append(row);
       });
@@ -2808,6 +2887,7 @@
     function setupDesktop(){
       if(window.pywebview?.api?.toggle_window_maximized)setupWindowControls();
       else window.addEventListener('pywebviewready',setupWindowControls,{once:true});
+      setupQueueReordering();
       const playerExtra=document.querySelector('.nc-player-extra');
       const queue=action('',openQueue,'nc-icon-btn');
       queue.title='播放队列';
@@ -4197,6 +4277,7 @@
       queue:'<svg '+SVG_ATTR+'><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.2" cy="6" r="1.1" fill="currentColor"/><circle cx="4.2" cy="12" r="1.1" fill="currentColor"/><circle cx="4.2" cy="18" r="1.1" fill="currentColor"/></svg>',
       heart:'<svg '+SVG_ATTR+'><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1L12 21l7.7-7.6 1.1-1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
       heartOn:'<svg '+SVG_ATTR+'><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1L12 21l7.7-7.6 1.1-1a5.5 5.5 0 0 0 0-7.8z" fill="currentColor"/></svg>',
+      trash:'<svg '+SVG_ATTR+'><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg>',
       download:'<svg '+SVG_ATTR+'><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
       mute:'<svg '+SVG_ATTR+'><polygon points="11 5 6 9 2 9 2 15 6 15 11 19" fill="currentColor" stroke="none"/><path d="m15 9 6 6m0-6-6 6"/></svg>',
       volume:'<svg '+SVG_ATTR+'><polygon points="11 5 6 9 2 9 2 15 6 15 11 19" fill="currentColor" stroke="none"/><path d="M15.4 8.6a5 5 0 0 1 0 6.8"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>'
