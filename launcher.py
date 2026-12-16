@@ -1007,6 +1007,13 @@ def enable_native_drag(sender, args):
 
 def install_window_frame(window):
     # Let Windows size the side and bottom borders while drawing content to the top edge.
+    class WindowPos(ctypes.Structure):
+        _fields_ = [
+            ('hwnd', wintypes.HWND), ('hwnd_insert_after', wintypes.HWND),
+            ('x', ctypes.c_int), ('y', ctypes.c_int),
+            ('cx', ctypes.c_int), ('cy', ctypes.c_int), ('flags', wintypes.UINT),
+        ]
+
     user32 = ctypes.windll.user32
     comctl32 = ctypes.windll.comctl32
     handle = window.native.Handle.ToInt64()
@@ -1021,12 +1028,34 @@ def install_window_frame(window):
     comctl32.SetWindowSubclass.restype = wintypes.BOOL
     comctl32.RemoveWindowSubclass.argtypes = [wintypes.HWND, subclass_type, ctypes.c_size_t]
     comctl32.RemoveWindowSubclass.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = [wintypes.HWND]
     user32.IsZoomed.argtypes = [wintypes.HWND]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    was_minimized_or_maximized = False
+    restoring_size = None
 
     @subclass_type
     def window_frame(hwnd, message, wparam, lparam, subclass_id, _data):
+        nonlocal was_minimized_or_maximized, restoring_size
+        wm_windowposchanging, wm_windowposchanged = 0x0046, 0x0047
         wm_nccalcsize, wm_nchittest, wm_ncdestroy = 0x0083, 0x0084, 0x0082
+        if message == wm_windowposchanged:
+            minimized_or_maximized = user32.IsIconic(hwnd) or user32.IsZoomed(hwnd)
+            restored = was_minimized_or_maximized and not minimized_or_maximized
+            was_minimized_or_maximized = minimized_or_maximized
+            if restored:
+                # Windows has already restored the outer bounds. During this notification,
+                # WinForms can resize again using the inset of its standard title bar.
+                bounds = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(bounds)):
+                    restoring_size = (bounds.right - bounds.left, bounds.bottom - bounds.top)
+                    try:
+                        return comctl32.DefSubclassProc(hwnd, message, wparam, lparam)
+                    finally:
+                        restoring_size = None
+        if message == wm_windowposchanging and lparam and restoring_size is not None:
+            position = ctypes.cast(lparam, ctypes.POINTER(WindowPos)).contents
+            position.cx, position.cy = restoring_size
         if message == wm_nccalcsize and lparam and not user32.IsZoomed(hwnd):
             # Both RECT and NCCALCSIZE_PARAMS begin with the new window RECT.
             rect = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
