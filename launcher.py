@@ -1014,6 +1014,12 @@ def install_window_frame(window):
             ('cx', ctypes.c_int), ('cy', ctypes.c_int), ('flags', wintypes.UINT),
         ]
 
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [
+            ('size', wintypes.DWORD), ('monitor', wintypes.RECT),
+            ('work_area', wintypes.RECT), ('flags', wintypes.DWORD),
+        ]
+
     user32 = ctypes.windll.user32
     comctl32 = ctypes.windll.comctl32
     handle = window.native.Handle.ToInt64()
@@ -1031,6 +1037,10 @@ def install_window_frame(window):
     user32.IsIconic.argtypes = [wintypes.HWND]
     user32.IsZoomed.argtypes = [wintypes.HWND]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
+    user32.MonitorFromRect.restype = wintypes.HMONITOR
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
     was_minimized_or_maximized = False
     restoring_size = None
 
@@ -1053,10 +1063,23 @@ def install_window_frame(window):
                         return comctl32.DefSubclassProc(hwnd, message, wparam, lparam)
                     finally:
                         restoring_size = None
-        if message == wm_windowposchanging and lparam and restoring_size is not None:
+        if message == wm_windowposchanging and lparam:
             position = ctypes.cast(lparam, ctypes.POINTER(WindowPos)).contents
-            position.cx, position.cy = restoring_size
-        if message == wm_nccalcsize and lparam and not user32.IsZoomed(hwnd):
+            if restoring_size is not None:
+                position.cx, position.cy = restoring_size
+            elif user32.IsZoomed(hwnd) and not position.flags & 0x0003:  # SWP_NOSIZE | SWP_NOMOVE
+                bounds = wintypes.RECT(position.x, position.y,
+                                       position.x + position.cx, position.y + position.cy)
+                monitor = user32.MonitorFromRect(ctypes.byref(bounds), 2)  # MONITOR_DEFAULTTONEAREST
+                info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+                if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                    work = info.work_area
+                    position.x, position.y = work.left, work.top
+                    position.cx, position.cy = work.right - work.left, work.bottom - work.top
+        if message == wm_nccalcsize and lparam:
+            if user32.IsZoomed(hwnd):
+                # The outer bounds already match the work area. Use them for the client too.
+                return 0
             # Both RECT and NCCALCSIZE_PARAMS begin with the new window RECT.
             rect = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
             top = rect.top
