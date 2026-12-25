@@ -38,7 +38,6 @@ EXTRA_CSS = r'''
   .pl-detail-head{display:flex;gap:18px;margin-bottom:16px;}
   .pl-detail-cover{width:150px;height:150px;border-radius:8px;object-fit:cover;background:#eee;flex:none;}
   .pl-detail-ph{display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#f7a9a9,#ec4141);color:#fff;font-size:22px;font-weight:600;letter-spacing:2px;}
-  .pl-back{display:inline-block;margin-bottom:12px;color:#ec4141;cursor:pointer;font-size:13px;}
   .pl-fav{position:absolute;left:8px;bottom:8px;min-width:26px;height:26px;padding:0 6px;border-radius:13px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;z-index:2;}
   .pl-fav:hover{background:#ec4141;}
   .nc-nav-item[data-nav="my"],#new-playlist-btn,#export-playlist-btn,.playlist-tab[data-tab="favorites"],.playlist-tab[data-tab="playlists"]{display:none!important;}
@@ -187,7 +186,13 @@ html = html.replace('</style>', EXTRA_CSS + '\n</style>', 1)
 # 工具栏和标签栏加 id
 assert '<div class="nc-toolbar">' in html
 html = html.replace('<div class="nc-toolbar">', '''<div id="nc-toolbar" class="nc-toolbar">
-      <div class="window-drag-space" aria-hidden="true"></div>''', 1)
+      <div class="window-drag-space" aria-hidden="true"></div>
+      <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 12H5m7-7-7 7 7 7"/>
+        </svg>
+      </button>''', 1)
+html = html.replace('id="search-btn" class="nc-btn-primary"', 'id="search-btn" class="desk-button desk-primary"', 1)
 assert '<div class="nc-tabs">' in html
 html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs hidden">', 1)
 
@@ -261,7 +266,6 @@ NEW = '''    <div id="view-home" class="nc-view active">
     </div>
 
     <div id="view-detail" class="nc-view">
-      <button id="pl-back" class="desk-button pl-back">‹ 返回发现</button>
       <div id="pl-detail-head" class="pl-detail-head"></div>
       <div id="detail-track-list" class="search-mini-list"></div>
     </div>
@@ -319,6 +323,7 @@ EXTRA_JS = r'''
     }
     function switchView(name, nav){
       if(name!=='detail')currentPlaylist=null;
+      $('pl-back').hidden=name!=='detail';
       const tb=$('nc-toolbar'); if(tb)tb.classList.remove('hidden');
       const tbs=$('nc-tabs'); if(tbs)tbs.classList.toggle('hidden',name!=='search');
       ['home','favorites','userlists','import','settings','search','detail'].forEach(v=>{
@@ -352,10 +357,7 @@ EXTRA_JS = r'''
       row.className='trk-row';
       const idx=document.createElement('div');
       idx.className='trk-idx'; idx.textContent=(index+1);
-      const cover=document.createElement('img');
-      cover.className='trk-cover'; cover.alt=''; cover.loading='lazy';
-      if(track.pic||track.cover)cover.src=track.pic||track.cover; else cover.style.visibility='hidden';
-      cover.onerror=()=>{cover.style.visibility='hidden';};
+      const cover=makeArtwork(track.pic||track.cover,'trk-cover');
       const main=document.createElement('div');
       main.className='trk-main';
       const title=document.createElement('div');
@@ -370,9 +372,9 @@ EXTRA_JS = r'''
       src.className='trk-source';
       src.textContent=t(sourceLabelKey(track.source));
       const tag=document.createElement('div');
-      tag.className='trk-tag'; tag.textContent=track.qualityLabel||track.quality||(track.ext?q.tag:'—');
+      tag.className='trk-tag'; tag.textContent=track.qualityLabel||track.quality||(track.ext?q.tag:'');
       const dur=document.createElement('div');
-      dur.className='trk-dur'; dur.textContent=fmtDur(track.duration)||'—';
+      dur.className='trk-dur'; dur.textContent=fmtDur(track.duration);
       row.appendChild(idx); row.appendChild(cover); row.appendChild(main);
       row.appendChild(src);
       row.appendChild(tag); row.appendChild(dur);

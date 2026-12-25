@@ -363,7 +363,9 @@
       currentPlaylist=playlist;
       const nav={user:'music-user',favorites:'music-playlists',home:'discover',search:'list'}[detailFrom];
       switchView('detail',nav);
-      $('pl-back').textContent='‹ 返回'+({user:'自建歌单',favorites:'收藏歌单',home:'发现',search:'搜索结果'}[detailFrom]||'发现');
+      const backLabel='返回'+({user:'自建歌单',favorites:'收藏歌单',home:'发现',search:'搜索结果'}[detailFrom]||'发现');
+      $('pl-back').title=backLabel;
+      $('pl-back').setAttribute('aria-label',backLabel);
       const head=$('pl-detail-head');
       const info=document.createElement('div');
       info.className='pl-detail-info';
