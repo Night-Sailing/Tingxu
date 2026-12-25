@@ -3953,7 +3953,7 @@
       const key=target?playlistKey(target):'';
       const removed=playlistEdits[key]||[];
       let known=target?normalizePlaylistTracks(target):[];
-      let working=false,paused=false;
+      let working=false,scanning=false,paused=false;
       const controller=new AbortController();
       const {dialog,body,footer,summary}=showPlaylistDialog(artist.name+' · 歌手歌单','');
       dialog.classList.add('artist-preview-dialog');
@@ -3968,9 +3968,13 @@
       const message=document.createElement('p');
       message.className='artist-preview-message';
       message.setAttribute('role','status');
-      const scan=action('继续扫描专辑',()=>{void scanCatalog(true);});
-      const pause=action('暂停扫描',()=>{paused=true;message.textContent='当前批次完成后暂停。';});
-      const retry=action('重试缺失专辑',()=>{void scanCatalog(false,true);});
+      const scan=action('继续扫描专辑',()=>{void scanCatalog();});
+      const pause=action('暂停扫描',()=>{
+        paused=true;
+        pause.disabled=true;
+        message.textContent='当前批次完成后暂停。';
+      });
+      const retry=action('重试缺失专辑',()=>{void scanCatalog(true);});
       const source=document.createElement('select');
       source.setAttribute('aria-label','补充搜索平台');
       for(const [value,label] of Object.entries({netease:'网易云',qq:'QQ 音乐',joox:'JOOX',kuwo:'酷我'}))source.add(new Option(label,value));
@@ -3988,11 +3992,12 @@
         details.textContent=['已收录 '+known.length+' 首',sourceText,catalog,
           progress.failedAlbums.length?'有 '+progress.failedAlbums.length+' 张专辑未返回曲目':''].filter(Boolean).join(' · ');
         message.textContent=status;
-        scan.hidden=!artist.id||progress.endReached;
+        scan.hidden=!artist.id||progress.endReached||scanning;
         scan.disabled=working;
         retry.hidden=!progress.failedAlbums.length;
         retry.disabled=working;
-        pause.hidden=!working||!artist.id;
+        pause.hidden=!scanning||progress.endReached;
+        pause.disabled=paused;
         supplement.disabled=working||Boolean(progress.searchEnds[source.value]);
         supplement.textContent=progress.searchEnds[source.value]?'该源已查完':'按歌手名补查';
         source.disabled=working;
@@ -4012,9 +4017,10 @@
         preview.scrollTop=scroll;
       }
 
-      async function scanCatalog(all=false,onlyRetry=false){
+      async function scanCatalog(onlyRetry=false){
         if(working)return;
         working=true;
+        scanning=!onlyRetry;
         paused=false;
         const retryIds=onlyRetry?progress.failedAlbums.slice(0,8):[];
         renderPreview('正在读取网易云专辑…');
@@ -4032,12 +4038,14 @@
               progress.endReached=data.endReached;
               if(progress.offset===offset&&!data.endReached){renderPreview('目录没有返回新页，可以重试。');return;}
             }
-            renderPreview(all&&!progress.endReached&&!paused?'正在读取下一批专辑…':'');
-          }while(all&&!progress.endReached&&!paused);
+            const hasNextBatch=scanning&&!progress.endReached;
+            renderPreview(hasNextBatch?(paused?'已暂停，可继续扫描或保存。':'正在读取下一批专辑…'):'');
+          }while(scanning&&!progress.endReached&&!paused);
         }catch(error){if(dialog.open)renderPreview('专辑读取失败 · '+error.message);}
         finally{
           working=false;
-          if(dialog.open){const status=paused?'已暂停，可继续扫描或保存。':message.textContent;renderPreview(status);}
+          scanning=false;
+          if(dialog.open)renderPreview(message.textContent);
         }
       }
 
@@ -4090,7 +4098,7 @@
       }
 
       renderPreview();
-      if(artist.id&&!progress.offset&&!progress.endReached)void scanCatalog();
+      if(artist.id&&!progress.endReached)void scanCatalog();
       if(!artist.id&&!known.length)void searchMore();
     }
 
