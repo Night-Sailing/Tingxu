@@ -6,6 +6,7 @@
 - 播放统一走 /api/stream，完整下载后从缓存响应 Range
 '''
 import ctypes
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 import functools
 import hashlib
@@ -30,6 +31,13 @@ UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120.0 Safari/537.36')
 METING = 'https://api.qijieya.cn/meting/'
 NETEASE_LIST = 'https://music.163.com/api/personalized/playlist?limit=50'
+NETEASE_API = 'https://music.163.com/api/'
+PLAYLIST_CATEGORIES = ('华语', '欧美', '日语', '韩语', '流行', '摇滚', '轻音乐')
+PLAYLIST_HOSTS = {
+    'music.163.com': 'netease', 'y.music.163.com': 'netease', '163cn.tv': 'netease',
+    'y.qq.com': 'qq', 'c6.y.qq.com': 'qq', 'i.y.qq.com': 'qq',
+    'kuwo.cn': 'kuwo', 'www.kuwo.cn': 'kuwo', 'm.kuwo.cn': 'kuwo',
+}
 _CACHE = {}
 _CACHE_TTL = 300
 _CACHE_LOCK = threading.Lock()
@@ -252,23 +260,99 @@ def mdl_tracks(keyword, sources, size=6):
 
 # ------------------------------------------------------------------ 歌单相关
 
-def netease_playlists(offset=0, limit=12):
-    """网易云推荐歌单，取官方接口 50 条后本地分页。"""
+def playlist_link(value):
+    def parse(url):
+        parsed = urllib.parse.urlsplit(url)
+        if (parsed.scheme not in ('https', 'http') or parsed.hostname not in PLAYLIST_HOSTS
+                or parsed.username is not None or parsed.port not in (None, 443, 80)):
+            raise ValueError('请输入网易云、QQ 音乐或酷我的歌单链接')
+        return parsed
+
+    def identity(url):
+        parsed = parse(url)
+        route = parsed.path + '?' + parsed.query + '&' + parsed.fragment
+        match = re.search(r'(?:/playlist/|/playlist_detail/|/play_detail/|/plays_detail/|[?&](?:disstid|playlistid)=)(\d+)(?=\D|$)', route, re.I)
+        if not match and re.search(r'/playlist(?:[.?/]|$)', route, re.I):
+            match = re.search(r'[?&](?:id|pid)=(\d+)(?=\D|$)', route, re.I)
+        if match:
+            return {'source': PLAYLIST_HOSTS[parsed.hostname], 'id': match[1]}
+        return None
+
+    result = identity(value)
+    if result:
+        return result
+    parsed = parse(value)
+    if parsed.hostname in ('163cn.tv', 'c6.y.qq.com', 'y.music.163.com', 'i.y.qq.com'):
+        class PlaylistRedirect(urllib.request.HTTPRedirectHandler):
+            max_redirections = 4
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                parse(newurl)
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+        req = urllib.request.Request(parsed._replace(scheme='https').geturl(), headers={'User-Agent': UA})
+        with urllib.request.build_opener(PlaylistRedirect()).open(req, timeout=8) as response:
+            result = identity(response.url)
+            if result:
+                return result
+    raise ValueError('链接里没有可读取的歌单 ID，请使用歌单分享链接或输入数字 ID')
+
+
+def netease_metadata(path, **params):
+    query = urllib.parse.urlencode(params)
+    data = fetch_json(NETEASE_API + path + ('?' + query if query else ''), timeout=8)
+    if data.get('code') != 200:
+        raise ValueError('网易云元数据暂不可用')
+    return data
+
+
+def netease_playlist_card(item):
+    return {
+        'id': str(item['id']), 'name': item.get('name', ''),
+        'cover': item.get('coverImgUrl') or item.get('picUrl', ''),
+        'count': item.get('trackCount'), 'source': 'netease',
+        'desc': item.get('description') or '',
+    }
+
+
+def playlist_page(offset=0, limit=12, category='', query='', refresh=False):
+    offset, limit = max(0, int(offset)), max(1, min(int(limit), 50))
+    if category and category not in PLAYLIST_CATEGORIES:
+        raise ValueError('不支持的歌单分类')
+
     def load():
-        data = fetch_json(NETEASE_LIST)
-        items = data.get('result') or []
-        return [{
-            'id': str(p.get('id', '')),
-            'name': p.get('name', ''),
-            'cover': p.get('picUrl', ''),
-            'count': p.get('trackCount', 0),
-            'source': 'netease',
-        } for p in items]
-    items = cached('netease-list', load)
-    if not items:
-        return []
-    start = max(0, int(offset) % max(1, len(items)))
-    return items[start:start + max(1, min(int(limit), 50))]
+        if query:
+            result = netease_metadata('search/get/web', s=query, type=1000, limit=limit, offset=offset).get('result') or {}
+            return result.get('playlists') or [], result.get('playlistCount') or 0
+        if category:
+            result = netease_metadata('playlist/list', order='hot', cat=category, limit=limit, offset=offset)
+            return result.get('playlists') or [], result.get('total') or 0
+        return netease_metadata('personalized/playlist', limit=50).get('result') or []
+
+    key = ('playlist-page', category, query, offset if category or query else None, limit if category or query else None)
+    if refresh:
+        with _CACHE_LOCK:
+            _CACHE.pop(key, None)
+    data = cached(key, load)
+    if category or query:
+        rows, total = data
+    else:
+        rows, total = data[offset:offset + limit], len(data)
+    next_offset = offset + len(rows)
+    return {'items': [netease_playlist_card(item) for item in rows if item.get('id')],
+            'total': total, 'nextOffset': next_offset, 'hasMore': bool(rows) and next_offset < total}
+
+
+def netease_track_metadata(track):
+    album = track.get('album') or track.get('al') or {}
+    artists = track.get('artists') or track.get('ar') or []
+    return {
+        'name': track.get('name', ''), 'songid': str(track['id']),
+        'artist': ' / '.join(artist.get('name', '') for artist in artists),
+        'album': album.get('name', ''), 'pic': album.get('picUrl', ''),
+        'duration': int((track.get('duration') or track.get('dt') or 0) / 1000),
+        'source': 'netease',
+    }
 
 
 def netease_detail(pid):
@@ -276,32 +360,26 @@ def netease_detail(pid):
     def build():
         official_detail = None
         try:
-            data = fetch_json('https://music.163.com/api/playlist/detail?id=' + urllib.parse.quote(pid))
-            result = data.get('result') or {}
-            playlist = result.get('playlist') or result
+            data = netease_metadata('playlist/detail', id=pid)
+            playlist = data.get('playlist') or data.get('result') or {}
             official = playlist.get('tracks') or []
             if official:
-                tracks = []
-                for t in official:
-                    artists = t.get('artists') or []
-                    tracks.append({
-                        'name': t.get('name', ''),
-                        'artist': artists[0].get('name', '') if artists else '',
-                        'songid': str(t.get('id', '')),
-                        'album': (t.get('album') or {}).get('name', ''),
-                        'duration': int((t.get('duration') or 0) / 1000),
-                    })
+                tracks = [netease_track_metadata(track) for track in official if track.get('id')]
                 official_detail = {
                     'id': pid,
                     'name': playlist.get('name', ''),
                     'cover': playlist.get('coverImgUrl', ''),
                     'description': playlist.get('description', ''),
                     'count': len(tracks),
+                    'reportedCount': playlist.get('trackCount'),
                     'tracks': tracks,
                     'source': 'netease',
                 }
         except Exception as exc:
             print('netease official detail failed:', str(exc)[:120])
+
+        if official_detail and official_detail['reportedCount'] == official_detail['count']:
+            return official_detail
 
         fallback_detail = None
         try:
@@ -320,6 +398,7 @@ def netease_detail(pid):
                     fallback_detail['name'] = official_detail['name']
                 fallback_detail['cover'] = fallback_detail['cover'] or official_detail['cover']
                 fallback_detail['description'] = official_detail['description']
+                fallback_detail['reportedCount'] = official_detail['reportedCount']
         except Exception as exc:
             print('netease fallback detail failed:', str(exc)[:120])
 
@@ -336,8 +415,16 @@ def netease_detail(pid):
 
 
 def platform_playlist(server, pid):
-    """QQ / 酷我歌单：第三方 meting 接口，曲目自带播放地址和封面。"""
-    mapped = {'qq': 'tencent', 'kuwo': 'kugou', 'kugou': 'kugou', 'tencent': 'tencent'}.get(server, server)
+    """Read the requested platform only. Kuwo IDs are never sent to Kugou."""
+    if not pid.isdecimal():
+        raise ValueError('歌单 ID 必须为数字')
+    if server == 'qq':
+        return cached(('qq-playlist', pid), lambda: qq_playlist_metadata(pid))
+    if server == 'kuwo':
+        return cached(('kuwo-playlist', pid), lambda: kuwo_playlist_metadata(pid))
+    if server not in ('netease', 'kugou', 'tencent'):
+        raise ValueError('不支持的歌单平台')
+    mapped = server
     url = METING + '?server=' + urllib.parse.quote(mapped) + '&type=playlist&id=' + urllib.parse.quote(pid)
     raw = fetch_json(url, headers={'User-Agent': UA})
     if isinstance(raw, dict):
@@ -367,6 +454,56 @@ def platform_playlist(server, pid):
     }
 
 
+def qq_playlist_metadata(pid):
+    query = urllib.parse.urlencode({'type': 1, 'json': 1, 'utf8': 1, 'disstid': pid, 'format': 'json'})
+    url = 'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?' + query
+    data = fetch_json(url, {'User-Agent': UA, 'Referer': REFERER_BY_SOURCE['qq']}, timeout=8)
+    lists = data.get('cdlist') or []
+    if data.get('code') != 0 or not lists:
+        raise ValueError('QQ 音乐无法读取这张歌单')
+    playlist = lists[0]
+    tracks = [{
+        'songid': track.get('songmid') or '',
+        'name': track.get('songname') or '', 'source': 'qq',
+        'artist': ' / '.join(artist.get('name', '') for artist in track.get('singer') or []),
+        'album': track.get('albumname') or '', 'duration': track.get('interval') or 0,
+        'pic': ('https://y.gtimg.cn/music/photo_new/T002R150x150M000' + track['albummid'] + '.jpg')
+               if track.get('albummid') else '',
+    } for track in playlist.get('songlist') or [] if track.get('songmid')]
+    return {'id': pid, 'name': playlist.get('dissname') or '歌单 ' + pid, 'source': 'qq',
+            'cover': playlist.get('logo') or '', 'description': playlist.get('desc') or '',
+            'count': len(tracks), 'reportedCount': playlist.get('songnum'), 'tracks': tracks}
+
+
+def kuwo_playlist_metadata(pid):
+    tracks, total, playlist = [], None, {}
+    for page in range(1, 11):
+        query = urllib.parse.urlencode({'pid': pid, 'pn': page, 'rn': 100})
+        url = 'https://www.kuwo.cn/api/www/playlist/playListInfo?' + query
+        try:
+            data = fetch_json(url, {'User-Agent': UA, 'Referer': REFERER_BY_SOURCE['kuwo']}, timeout=7)
+        except OSError:
+            if tracks:
+                break
+            raise
+        if data.get('code') != 200 or not isinstance(data.get('data'), dict):
+            if tracks:
+                break
+            raise ValueError('酷我暂未开放这张歌单的曲目元数据')
+        playlist = data['data']
+        total = int(playlist.get('total') or 0)
+        rows = playlist.get('musicList') or []
+        tracks.extend({'songid': str(row['rid']), 'name': row.get('name', ''), 'source': 'kuwo',
+                       'artist': row.get('artist', ''), 'album': row.get('album', ''),
+                       'duration': row.get('duration') or 0, 'pic': row.get('pic') or row.get('albumpic', '')}
+                      for row in rows if row.get('rid'))
+        if not rows or len(tracks) >= total:
+            break
+    return {'id': pid, 'name': playlist.get('name') or '歌单 ' + pid, 'source': 'kuwo',
+            'cover': playlist.get('img') or '', 'description': playlist.get('info') or '',
+            'count': len(tracks), 'reportedCount': total, 'tracks': tracks}
+
+
 def artist_tracks(name, limit=200):
     """搜歌手 → 翻页抓取 → 按歌手名过滤去重 → 一整个歌单。
 
@@ -394,6 +531,93 @@ def artist_tracks(name, limit=200):
         if page < 10:
             time.sleep(2.2)
     return rows
+
+
+def artist_candidates(name):
+    result = netease_metadata('search/get/web', s=name, type=100, limit=8).get('result') or {}
+    return [{
+        'id': str(artist['id']), 'name': artist['name'], 'source': 'netease',
+        'aliases': artist.get('alias') or [], 'cover': artist.get('picUrl') or artist.get('img1v1Url') or '',
+        'albumCount': artist.get('albumSize'), 'reportedCount': artist.get('musicSize'),
+    } for artist in result.get('artists') or [] if artist.get('id') and artist.get('name')]
+
+
+def artist_catalog(artist_id, offset=0, retry_ids=()):
+    if not artist_id.isdecimal() or any(not key.isdecimal() for key in retry_ids):
+        raise ValueError('无效的歌手或专辑 ID')
+    offset = max(0, int(offset))
+    if retry_ids:
+        albums = [{'id': key} for key in dict.fromkeys(retry_ids[:8])]
+        page = {}
+    else:
+        page = cached(('artist-albums', artist_id, offset), lambda: netease_metadata(
+            'artist/albums/' + artist_id, limit=8, offset=offset))
+        albums = page.get('hotAlbums') or []
+
+    def album_songs(album):
+        key = str(album['id'])
+
+        def load():
+            result = netease_metadata('album/' + key)
+            rows = result.get('songs') or (result.get('album') or {}).get('songs') or []
+            if not rows:
+                raise ValueError('专辑没有返回曲目')
+            return rows
+
+        try:
+            return cached(('album-songs', key), load), None
+        except (OSError, ValueError):
+            return [], key
+
+    failed = []
+    tracks = {}
+
+    def add_rows(rows):
+        for row in rows:
+            credits = row.get('artists') or row.get('ar') or []
+            if row.get('id') and any(str(artist.get('id')) == artist_id for artist in credits):
+                tracks.setdefault(str(row['id']), netease_track_metadata(row))
+
+    if offset == 0 and not retry_ids:
+        try:
+            hot = cached(('artist-hot', artist_id), lambda: netease_metadata('artist/' + artist_id))
+            add_rows(hot.get('hotSongs') or [])
+        except (OSError, ValueError):
+            pass
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for rows, missed in executor.map(album_songs, albums):
+            add_rows(rows)
+            if missed:
+                failed.append(missed)
+    return {'items': list(tracks.values()), 'failedAlbums': failed,
+            'nextOffset': offset + (0 if retry_ids else len(albums)),
+            'endReached': not page.get('more') and not retry_ids}
+
+
+def artist_search_page(name, source, page, artist_id=''):
+    if source not in ('netease', 'qq', 'kuwo', 'joox') or not 1 <= page <= 10:
+        raise ValueError('不支持该音源或页码')
+    exact_name = norm(name)
+    if source == 'netease':
+        offset = (page - 1) * 50
+        result = netease_metadata('search/get/web', s=name, type=1, limit=50, offset=offset).get('result') or {}
+        songs = result.get('songs') or []
+        rows = []
+        for song in songs:
+            credits = song.get('artists') or []
+            matches = any(str(credit.get('id')) == artist_id if artist_id else norm(credit.get('name')) == exact_name
+                          for credit in credits)
+            if matches and song.get('id'):
+                row = netease_track_metadata(song)
+                rows.append(dict(row, id=row['songid'], title=row['name']))
+        return {'items': rows, 'received': len(songs),
+                'endReached': offset + len(songs) >= (result.get('songCount') or 0)}
+    # This search endpoint cannot distinguish an empty last page from throttling.
+    mapped = 'tencent' if source == 'qq' else source
+    rows = meting_search_retry(name, mapped, limit=50, page=page, tries=1)
+    return {'items': [dict(row, source=source) for row in rows if exact_name in {
+        norm(part) for part in re.split(r'\s*(?:[/／、,，;；|&＆])\s*', row['artist'])
+    }], 'received': len(rows), 'endReached': False}
 
 
 # ------------------------------------------------------------- 播放缓存
@@ -539,6 +763,7 @@ def run_download_task(task_id, tracks, target_dir):
 # --------------------------------------------------------------- HTTP 服务
 
 LIBRARY_KEYS = frozenset({
+    'music-player-playlist-edits-v1',
     'music-player-library-v1', 'music-player-favorite-playlists-v1',
     'music-player-userlists-v1', 'music-player-prefs-v1',
     'music-player-lang', 'music-player-dl-dir',
@@ -729,8 +954,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
         if path == '/api/playlists':
             try:
-                items = netease_playlists(param('offset', '0'), param('limit', '12'))
-                self._json({'ok': True, 'items': items})
+                query = param('query').strip()[:150]
+                result = playlist_page(param('offset', '0'), param('limit', '12'),
+                                       param('category'), query, param('refresh') == '1')
+                self._json({'ok': True, **result})
+            except Exception as exc:
+                self._json({'ok': False, 'error': str(exc)[:200], 'items': []})
+            return
+        if path == '/api/playlist-link':
+            try:
+                self._json({'ok': True, **playlist_link(param('url')[:2048])})
+            except (OSError, ValueError) as exc:
+                self._json({'ok': False, 'error': str(exc)[:200]})
+            return
+
+        if path in ('/api/artist/candidates', '/api/artist/catalog', '/api/artist/search-page'):
+            try:
+                name = param('name').strip()[:120]
+                if path == '/api/artist/catalog':
+                    result = artist_catalog(param('id'), param('offset', '0'), param('retry').split(',') if param('retry') else ())
+                elif not name:
+                    raise ValueError('请输入歌手名')
+                elif path == '/api/artist/candidates':
+                    result = {'items': artist_candidates(name)}
+                else:
+                    result = artist_search_page(name, param('source'), int(param('page', '1')), param('id'))
+                self._json({'ok': True, **result})
             except Exception as exc:
                 self._json({'ok': False, 'error': str(exc)[:200], 'items': []})
             return
@@ -846,6 +1095,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             pid = param('id')
             server = param('server', 'netease')
             try:
+                if not pid.isdecimal():
+                    raise ValueError('歌单 ID 必须为数字')
+                if param('refresh') == '1':
+                    cache_key = 'detail-netease-' + pid if server == 'netease' else (server + '-playlist', pid)
+                    with _CACHE_LOCK:
+                        _CACHE.pop(cache_key, None)
                 detail = netease_detail(pid) if server == 'netease' else platform_playlist(server, pid)
                 self._json({'ok': True, 'detail': detail})
             except Exception as exc:

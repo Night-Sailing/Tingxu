@@ -26,6 +26,7 @@ VERSION = '1.16.1'
 SOURCES = ('netease', 'joox')
 FALLBACK_SOURCES = ('netease', 'qq', 'kuwo', 'migu', 'qianqian')
 LIBRARY_KEYS = ('music-player-userlists-v1', 'music-player-favorite-playlists-v1')
+PLAYLIST_EDITS_KEY = 'music-player-playlist-edits-v1'
 
 
 def pack_id(value):
@@ -56,13 +57,19 @@ def normalize_track(row, source=''):
         'artist': row.get('artist') or '',
         'album': row.get('album') or '',
         'source': row.get('source') or source,
-        'id': str(row.get('id') or row.get('songid') or ''),
+        'id': str(row.get('songid') or row.get('songMid') or row.get('id') or ''),
         'ext': (row.get('ext') or 'mp3').lower(),
         'duration': int(row.get('duration') or 0),
         'audio': upstream_url(audio),
-        'cover': row.get('pic') or '',
+        'cover': row.get('pic') or row.get('cover') or '',
         'lyrics': row.get('lrc') or row.get('lrcUrl') or '',
     }
+
+
+def playlist_track_key(track):
+    identity = [track['source'] or 'netease']
+    identity.extend([track['id']] if track['id'] else [track['title'], track['artist'], track['album']])
+    return json.dumps(identity, ensure_ascii=False, separators=(',', ':'))
 
 
 def search_sources(query, limit, executor):
@@ -146,6 +153,7 @@ class MobileServer(ThreadingHTTPServer):
 
     def playlists(self):
         library = music.read_library()
+        edits = json.loads(library.get(PLAYLIST_EDITS_KEY, '{}'))
         playlists = {}
         try:
             changed = stamp(Path(music.library_path()).stat().st_mtime)
@@ -155,11 +163,14 @@ class MobileServer(ThreadingHTTPServer):
             for item in json.loads(library.get(key, '[]')):
                 source = item.get('source') or 'netease'
                 uid = 'ms-pl-' + pack_id([key, source, str(item['id'])])
-                rows = [normalize_track(row, source) for row in item.get('tracks') or []]
+                edit_key = (item.get('source') or 'local') + ':' + str(item['id'])
+                removed = {record['key'] for record in edits.get(edit_key, [])}
+                saved = item.get('tracks') or []
+                rows = [track for row in saved if playlist_track_key(track := normalize_track(row, source)) not in removed]
                 remote = None
-                if not rows and item.get('count') and key == LIBRARY_KEYS[1]:
-                    remote = (source, str(item['id']))
-                playlists[uid] = (item['name'], changed, rows, remote, item.get('count') or 0)
+                if not saved and not item.get('loaded') and item.get('count') and key == LIBRARY_KEYS[1]:
+                    remote = (source, str(item['id']), removed)
+                playlists[uid] = (item['name'], changed, rows, remote, max(0, (item.get('count') or 0) - len(removed)))
         if self.legacy_library.is_file():
             old = json.loads(self.legacy_library.read_text(encoding='utf-8-sig'))
             for uid, item in old.get('playlists', {}).items():
@@ -304,11 +315,12 @@ class MobileHandler(music.Handler):
         for uid in selection:
             name, changed, rows, remote, remote_count = library[uid]
             if detail and remote:
-                source, pid = remote
+                source, pid, removed = remote
                 fetch = music.netease_detail if source == 'netease' else (
                     lambda key: music.platform_playlist(source, key)
                 )
-                rows = [normalize_track(track, source) for track in fetch(pid)['tracks']]
+                rows = [track for row in fetch(pid)['tracks']
+                        if playlist_track_key(track := normalize_track(row, source)) not in removed]
             item = {
                 'id': uid, 'name': name, 'owner': self.server.owner, 'public': False,
                 'songCount': remote_count if remote and not detail else len(rows),

@@ -13,7 +13,11 @@
     function serializePlaybackTrack(track){
       if(!track)return null;
       return {...serializeTrack(track),title:track.title,cover:track.cover||track.pic,
-        audioUrl:track.audioUrl,lrcUrl:track.lrcUrl};
+        audioUrl:track.audioUrl,lrcUrl:track.lrcUrl,playlistOrigin:track.playlistOrigin};
+    }
+
+    function serializeQueue(tracks,index,next){
+      return {tracks:tracks.map(serializePlaybackTrack),index,nextIndex:tracks.indexOf(next)};
     }
 
     function savePlaybackSession(queueChanged=false){
@@ -25,7 +29,7 @@
       const values={lastTrack,lastTime:track?Math.floor(hasDuration?audio.currentTime:track.resumeTime||0):0};
       if(queueChanged){
         const {tracks,index,next}=state.playContext;
-        values.queue={tracks:tracks.map(serializePlaybackTrack),index,nextIndex:tracks.indexOf(next)};
+        values.queue=serializeQueue(tracks,index,next);
       }else{
         const previous=loadPrefs();
         if(previous.lastTime===values.lastTime&&JSON.stringify(previous.lastTrack)===JSON.stringify(lastTrack))return;
@@ -82,15 +86,15 @@
       return button;
     }
 
-    function addToQueue(track,next){
+    function addToQueue(track,next,playlist){
+      const entry={...track,playlistOrigin:playlist?playlistOrigin(playlist,track):undefined};
       if(!state.currentTrack){
-        void playTrack(track,{type:'queue',index:0,tracks:[track]});
+        void playTrack(entry,{type:'queue',index:0,tracks:[entry]});
         return;
       }
       if(!state.playContext.queue)state.playContext={type:'queue',queue:true,tracks:[state.currentTrack],index:0};
       const list=getActiveList();
       const index=next?state.playContext.index+1:list.length;
-      const entry={...track};
       list.splice(index,0,entry);
       if(next)state.playContext.next=entry;
       savePlaybackSession(true);
@@ -98,7 +102,7 @@
       showToast(next?'已设为下一首':'已加入队列');
     }
 
-    function trackActions(container,track){
+    function trackActions(container,track,playlist){
       const details=document.createElement('details');
       details.className='track-menu';
       details.addEventListener('click',event=>event.stopPropagation());
@@ -113,12 +117,18 @@
         handler();
       },'desk-menu-button');
       menu.append(
-        item('下一首播放',()=>addToQueue(track,true)),
-        item('加入队列',()=>addToQueue(track,false)),
+        item('下一首播放',()=>addToQueue(track,true,playlist)),
+        item('加入队列',()=>addToQueue(track,false,playlist)),
         item(isFavorite(track)?'取消收藏歌曲':'收藏歌曲',()=>toggleTrackFavorite(track)),
         item('下载歌曲',()=>downloadBatch([track]))
       );
       menu.append(item('加入歌单',()=>pickPlaylistFor(track)));
+      if(playlist){
+        menu.append(item('从此歌单移除',()=>removeFromPlaylist(playlist,track)));
+        const origin=playlistOrigin(playlist,track);
+        const queued=getActiveList().find(entry=>entry.playlistOrigin?.playlist===origin.playlist&&entry.playlistOrigin.track===origin.track);
+        if(queued)menu.append(item('同时从歌单和队列移除',()=>removeQueueEntry(queued)));
+      }
       details.append(menu);
       container.append(details);
     }
@@ -127,7 +137,7 @@
       if(!track)return;
       const index=state.favorites.findIndex(row=>trackIdentity(row)===trackIdentity(track));
       const previous=state.favorites.slice();
-      if(index<0)state.favorites.push(track);
+      if(index<0)state.favorites.push({...track,playlistOrigin:undefined});
       else state.favorites.splice(index,1);
       if(!saveLibraryToStorage()){
         state.favorites=previous;
@@ -211,7 +221,9 @@
       if(!host)return;
       const tracks=getActiveList();
       const current=state.playContext.index;
+      const scrollTop=host.scrollTop;
       $('queue-count').textContent=tracks.length+' 首';
+      $('queue-locate').disabled=!tracks[current];
       host.replaceChildren();
       if(!tracks.length){
         host.textContent='队列为空。从搜索结果或歌单播放一首歌。';
@@ -223,36 +235,104 @@
         row.className='desk-queue-row'+(index===current?' is-current':'');
         row.dataset.index=index;
         const failed=queueFailures.has(trackIdentity(track));
-        const title=action((track.title||'未知歌曲')+(track.artist?' · '+track.artist:''),()=>playQueueIndex(index),'desk-queue-title');
-        title.title=title.textContent;
+        const title=action('',()=>playQueueIndex(index),'desk-queue-title');
+        title.title=[track.title,track.artist].filter(Boolean).join(' · ');
         title.draggable=tracks.length>1;
+        if(index===current)title.setAttribute('aria-current','true');
+        const name=document.createElement('strong');
+        name.textContent=track.title||'未知歌曲';
+        const artist=document.createElement('span');
+        artist.textContent=track.artist||'未知歌手';
+        title.append(name,artist);
+        row.append(makeArtwork(track.pic||track.cover,'queue-artwork'));
         row.append(title);
+        const duration=document.createElement('span');
+        duration.className='queue-duration';
+        duration.textContent=fmtDur(track.duration)||'—';
+        row.append(duration);
         if(failed)row.append(action('重试',()=>playQueueIndex(index)));
-        const remove=action('',()=>{
-          if(track===state.playContext.next)state.playContext.next=null;
-          tracks.splice(index,1);
-          if(index<current)state.playContext.index=current-1;
-          if(index===current){
-            if(tracks.length)playQueueIndex(index%tracks.length);
-            else clearQueuePlayback();
-          }else savePlaybackSession(true);
-          renderQueue();
-        },'desk-queue-remove');
+        const remove=action('',()=>removeQueueEntry(track),'desk-queue-remove');
         remove.innerHTML=ICONS.trash;
-        remove.title='从队列移除';
-        remove.setAttribute('aria-label','从队列移除 '+(track.title||'未知歌曲'));
+        remove.title=track.playlistOrigin?'从队列和来源歌单移除':'从队列移除';
+        remove.setAttribute('aria-label',remove.title+' '+(track.title||'未知歌曲'));
         row.append(remove);
         rows.append(row);
       });
       host.append(rows);
+      host.scrollTop=scrollTop;
     }
 
-    function clearQueuePlayback(){
+    function locateQueueTrack(){
+      const host=$('queue-items');
+      const current=host.querySelector('.is-current');
+      if(current)host.scrollTop+=current.getBoundingClientRect().top-host.getBoundingClientRect().top
+        -(host.clientHeight-current.offsetHeight)/2;
+    }
+
+    function removeQueueEntry(track){
+      const context=state.playContext;
+      const tracks=getActiveList();
+      if(!tracks.includes(track))return;
+      const current=tracks[context.index];
+      const origin=track.playlistOrigin;
+      const change=origin?planPlaylistRemoval(origin,track):null;
+      const removed=[];
+      const remaining=tracks.filter((entry,index)=>{
+        const from=entry.playlistOrigin;
+        if(entry!==track&&(!change||from?.playlist!==origin.playlist||from.track!==origin.track))return true;
+        removed.push({entry,index});
+        return false;
+      });
+      const next=remaining.includes(context.next)?context.next:null;
+      const stillPlaying=remaining.indexOf(current);
+      const beforeCurrent=removed.filter(item=>item.index<context.index).length;
+      const index=stillPlaying>=0?stillPlaying:remaining.length?Math.max(0,context.index-beforeCurrent)%remaining.length:-1;
+      const prefs={...loadPrefs(),queue:serializeQueue(remaining,index,next)};
+      if(stillPlaying<0){prefs.lastTrack=serializePlaybackTrack(remaining[index]);prefs.lastTime=0;}
+      if(!commitPlaylists({...change?.updates,[PREF_KEY]:prefs}))return;
+      tracks.splice(0,tracks.length,...remaining);
+      context.index=index;
+      context.next=next;
+      if(stillPlaying<0){
+        if(tracks.length)playQueueIndex(index);
+        else clearQueuePlayback(tracks);
+      }
+      if(change)refreshPlaylistViews();
+      renderQueue();
+      showToast(change?'已从队列和「'+change.name+'」移除':'已从队列移除',()=>undoQueueRemoval(tracks,removed,change));
+    }
+
+    function undoQueueRemoval(tracks,removed,change){
+      const updates=change?.undo()||{};
+      const context=state.playContext;
+      let restored,index;
+      if(getActiveList()===tracks){
+        const playing=tracks[context.index];
+        restored=[...tracks];
+        for(const item of removed){if(!restored.includes(item.entry))restored.splice(item.index,0,item.entry);}
+        index=playing?restored.indexOf(playing):0;
+        updates[PREF_KEY]={...loadPrefs(),queue:serializeQueue(restored,index,context.next)};
+        if(!playing){updates[PREF_KEY].lastTrack=serializePlaybackTrack(restored[index]);updates[PREF_KEY].lastTime=0;}
+      }
+      if(!commitPlaylists(updates))return;
+      if(restored){
+        if(!state.currentTrack)restoreNowPlaying(updates[PREF_KEY]);
+        else{
+          tracks.splice(0,tracks.length,...restored);
+          context.index=index;
+        }
+      }
+      if(change)refreshPlaylistViews();
+      renderQueue();
+      showToast('已恢复曲目');
+    }
+
+    function clearQueuePlayback(tracks=[]){
       playbackRun?.controller.abort();
       playbackRun=null;
       resetAudio();
       state.currentTrack=null;
-      state.playContext={type:'queue',index:-1,tracks:[],queue:true};
+      state.playContext={type:'queue',index:-1,tracks,queue:true};
       savePlaybackSession(true);
       state.lyricLines=[];
       renderLyrics();
@@ -422,89 +502,10 @@
       }
     }
 
-    let importRequest=0;
-    async function quickImport(id,source,name,tryOtherSources=false,immediate=false){
-      const token=++importRequest;
-      const panel=$('import-feedback');
-      panel.textContent='正在读取歌单…';
-      const sources=tryOtherSources?[...new Set([source,'qq','kuwo','netease'])]:[source];
-      for(const platform of sources){
-        try{
-          const response=await fetch('/api/detail?server='+platform+'&id='+encodeURIComponent(id));
-          const result=await response.json();
-          if(token!==importRequest)return;
-          const detail=result.detail;
-          if(!result.ok||(!detail?.tracks?.length&&!Number(detail?.count)))continue;
-          const playlist={id,source:platform,name:name||detail.name||'歌单 '+id,
-            desc:detail.description||'',cover:detail.cover||'',count:detail.count||detail.tracks.length,tracks:detail.tracks||[]};
-          const platforms={netease:'网易云',qq:'QQ 音乐',kuwo:'酷我'};
-          panel.textContent=platforms[platform]+' · '+playlist.name+' · '+playlist.count+' 首';
-          const save=()=>{
-            if(!isFavPlaylist(playlist)){
-              favPlaylists.push(playlist);
-              try{saveFavPlaylists();}catch(error){favPlaylists.pop();return;}
-            }
-            $('playlist-url-input').value='';
-            openMusic('playlists');
-            showToast('已在收藏歌单中显示');
-          };
-          if(immediate)save();
-          else panel.append(action(isFavPlaylist(playlist)?'查看收藏':'加入收藏',save));
-          return;
-        }catch(error){console.warn('Playlist import failed',platform,error);}
-      }
-      if(token===importRequest)panel.textContent='无法读取歌单，请检查链接或换一个 ID 再试。';
-    }
-
-    function importPlaylist(){
-      const input=$('playlist-url-input');
-      const raw=input.value.trim();
-      const id=extractPlaylistId(raw);
-      if(!id){
-        ++importRequest;
-        $('import-feedback').textContent='请输入有效的歌单链接或数字 ID。';
-        input.focus();
-        return;
-      }
-      void quickImport(id,detectSource(raw),null,/^\d+$/.test(raw));
-    }
-
-    let musicTab='playlists';
-    function renderFavoriteTracks(){
-      renderTrackList($('fav-track-list'),state.favorites,index=>playFromList('favorites',index));
-      if(!state.favorites.length)$('fav-track-list').textContent='还没有收藏歌曲。播放时点底栏爱心，或在曲目菜单中收藏。';
-    }
-
-    function updateMusicTabs(){
-      const group=$('music-tabs');
-      if(!group)return;
-      const view=document.querySelector('.nc-view.active')?.id;
-      group.hidden=!['view-favorites','view-userlists'].includes(view);
-      group.querySelectorAll('button[data-tab]').forEach(button=>{
-        button.setAttribute('aria-pressed',String(button.dataset.tab===musicTab));
-      });
-      $('fav-grid').hidden=musicTab==='tracks';
-      $('fav-track-list').hidden=musicTab!=='tracks';
-    }
-
-    function openMusic(tab){
-      musicTab=tab;
-      if(tab==='user'){
-        switchView('userlists','fav');
-        renderUserListGrid();
-      }else{
-        switchView('favorites','fav');
-        if(tab==='tracks')renderFavoriteTracks();
-        else renderFavGrid();
-      }
-      updateMusicTabs();
-    }
-
-    const collectionKeys=[LIBRARY_STORAGE_KEY,'music-player-favorite-playlists-v1','music-player-userlists-v1'];
+    const collectionKeys=[LIBRARY_STORAGE_KEY,FAV_KEY,USERLIST_KEY,PLAYLIST_EDITS_KEY];
     function exportLibrary(){
-      const values=Object.fromEntries(collectionKeys.map((key,index)=>
-        [key,JSON.parse(durableStorage.getItem(key)||(index?'[]':'{"favorites":[],"playlists":[]}'))]
-      ));
+      const values=Object.fromEntries(collectionKeys.map(key=>[key,JSON.parse(durableStorage.getItem(key)||
+        (key===LIBRARY_STORAGE_KEY?'{"favorites":[],"playlists":[]}':key===PLAYLIST_EDITS_KEY?'{}':'[]'))]));
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'MusicSquare library',version:1,values},null,2)],
         {type:'application/json'}));
@@ -520,15 +521,19 @@
       const feedback=$('backup-feedback');
       try{
         const backup=JSON.parse(await file.text());
-        const [tracksKey,favoritesKey,userKey]=collectionKeys;
-        const validTracks=tracks=>Array.isArray(tracks)&&tracks.every(track=>track&&typeof track.title==='string');
+        const [tracksKey,favoritesKey,userKey,editsKey]=collectionKeys;
+        const validTracks=tracks=>Array.isArray(tracks)&&tracks.every(track=>track&&typeof (track.title??track.name)==='string');
         const validPlaylists=(lists,remote=false)=>Array.isArray(lists)&&lists.every(list=>list
           &&['string','number'].includes(typeof list.id)&&typeof list.name==='string'
           &&(validTracks(list.tracks)||(remote&&list.tracks==null)));
         const values=backup.format==='MusicSquare library'&&backup.version===1?backup.values:null;
         const collections=values?values[tracksKey]:backup;
+        const importedEdits=values?.[editsKey]||{};
+        const validEdits=importedEdits&&typeof importedEdits==='object'&&!Array.isArray(importedEdits)
+          &&Object.entries(importedEdits).every(([key,rows])=>key.includes(':')&&Array.isArray(rows)&&
+            rows.every(row=>row&&typeof row.key==='string'&&typeof row.title==='string'));
         if(!collections||!validTracks(collections.favorites)||!validPlaylists(collections.playlists)
-          ||(values&&(!validPlaylists(values[favoritesKey],true)||!validPlaylists(values[userKey])))){
+          ||!validEdits||(values&&(!validPlaylists(values[favoritesKey],true)||!validPlaylists(values[userKey])))){
           throw new Error('文件格式不受支持');
         }
         const merge=(current,incoming,identity)=>{
@@ -542,18 +547,22 @@
             return imported?{...list,tracks:merge(list.tracks||[],imported.tracks||[],trackIdentity)}:list;
           });
         const existing=getLibrarySnapshot();
+        const combinedEdits={...playlistEdits};
+        for(const [key,rows] of Object.entries(importedEdits))combinedEdits[key]=merge(playlistEdits[key]||[],rows,row=>row.key);
         const restored={
           [tracksKey]:JSON.stringify({...existing,
             favorites:merge(existing.favorites,collections.favorites,trackIdentity),
             playlists:mergeLists(existing.playlists,collections.playlists)}),
           [favoritesKey]:JSON.stringify(mergeLists(favPlaylists,values?.[favoritesKey]||[])),
-          [userKey]:JSON.stringify(mergeLists(userLists,values?.[userKey]||[]))
+          [userKey]:JSON.stringify(mergeLists(userLists,values?.[userKey]||[])),
+          [editsKey]:JSON.stringify(combinedEdits)
         };
-        durableStorage.request('POST',{values:restored});
-        Object.assign(durableStorage.values,restored);
+        durableStorage.setItems(restored);
         loadLibraryFromStorage();
         loadFavPlaylists();
         loadUserLists();
+        loadPlaylistEdits();
+        refreshPlaylistViews();
         feedback.textContent='备份已合并到「我的音乐」。';
       }catch(error){
         feedback.textContent='恢复失败 · '+String(error.message||error);
@@ -705,6 +714,7 @@
     function openQueue(){
       renderQueue();
       showPanel('queue');
+      if(activePanel==='queue')locateQueueTrack();
     }
 
     function setupWindowControls(){
@@ -785,6 +795,7 @@
       });
       for(const button of [lyrics,queue,downloads])button.setAttribute('aria-expanded','false');
       $('queue-close').addEventListener('click',()=>showPanel(activePanel));
+      $('queue-locate').addEventListener('click',locateQueueTrack);
       document.addEventListener('keydown',event=>{
         if(event.key!=='Escape')return;
         const popup=document.querySelector('#playmode-menu[open],.player-popover[open]');
@@ -816,13 +827,6 @@
       $('library-file').addEventListener('change',event=>{
         void restoreLibrary(event.target.files[0]);
         event.target.value='';
-      });
-      for(const button of $('music-tabs').querySelectorAll('button[data-tab]')){
-        button.addEventListener('click',()=>openMusic(button.dataset.tab));
-      }
-      $('playlist-url-input').addEventListener('input',()=>{
-        ++importRequest;
-        $('import-feedback').textContent='';
       });
       renderQueue();
       renderDownloads();

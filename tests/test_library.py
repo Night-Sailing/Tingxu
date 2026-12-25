@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import launcher
+import mobile_gateway
 
 
 FAVORITES = 'music-player-favorite-playlists-v1'
@@ -12,6 +13,23 @@ USERLISTS = 'music-player-userlists-v1'
 
 
 class LibraryTests(unittest.TestCase):
+    def test_mobile_respects_playlist_specific_removal_and_keeps_other_playlist(self):
+        track = {'source': 'netease', 'songid': '12', 'name': 'Example'}
+        playlists = [{'id': '1', 'source': 'netease', 'name': 'Edited', 'tracks': [track], 'count': 1},
+                     {'id': '2', 'source': 'netease', 'name': 'Original', 'tracks': [track], 'count': 1}]
+        key = mobile_gateway.playlist_track_key(mobile_gateway.normalize_track(track))
+        values = {FAVORITES: json.dumps(playlists),
+                  mobile_gateway.PLAYLIST_EDITS_KEY: json.dumps({'netease:1': [{'key': key, 'title': 'Example'}]})}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'library.json'
+            with patch.object(launcher, 'library_path', return_value=str(path)):
+                launcher.save_library_values(values)
+                gateway = type('Gateway', (), {'legacy_library': path.with_name('old.json')})()
+                records = mobile_gateway.MobileServer.playlists(gateway).values()
+        by_name = {name: (rows, remote) for name, _, rows, remote, _ in records}
+        self.assertEqual(by_name['Edited'], ([], None))
+        self.assertEqual([row['id'] for row in by_name['Original'][0]], ['12'])
+
     def test_saved_playlists_survive_fresh_reads(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'library.json'

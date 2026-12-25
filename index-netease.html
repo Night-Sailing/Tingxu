@@ -490,11 +490,21 @@
 
     function $(id){return document.getElementById(id);}
     function t(k){const lang=state.language;return (translations[lang]&&translations[lang][k])||translations.zh[k]||k;}
-    function showToast(msg){
+    let toastTimer;
+    function showToast(msg,undo){
       const toast=$('toast'); if(!toast)return;
+      clearTimeout(toastTimer);
       toast.textContent=msg;
+      if(undo){
+        const button=document.createElement('button');
+        button.type='button';
+        button.textContent='撤销';
+        button.addEventListener('click',()=>{toast.classList.remove('show','has-action');undo();},{once:true});
+        toast.append(button);
+      }
+      toast.classList.toggle('has-action',Boolean(undo));
       toast.classList.add('show');
-      setTimeout(()=>toast.classList.remove('show'),2000);
+      toastTimer=setTimeout(()=>toast.classList.remove('show','has-action'),undo?8000:2000);
     }
     function formatTime(sec){
       if(!isFinite(sec)||sec<0)sec=0;
