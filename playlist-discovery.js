@@ -380,13 +380,20 @@
         source.disabled=working;
         save.disabled=!known.length&&!target;
         const rows=document.createDocumentFragment();
-        for(const track of known){
+        for(const [index,track] of known.entries()){
           const row=document.createElement('li');
+          const number=document.createElement('span');
+          number.className='artist-preview-track-number';
+          number.setAttribute('aria-hidden','true');
+          number.textContent=(index+1)+'.';
+          const content=document.createElement('div');
+          content.className='artist-preview-track-content';
           const title=document.createElement('strong');
           title.textContent=track.title;
           const credit=document.createElement('span');
           credit.textContent=[track.artist,track.album,playlistPlatforms[track.source]||track.source].filter(Boolean).join(' · ');
-          row.append(title,credit);
+          content.append(title,credit);
+          row.append(number,content);
           rows.append(row);
         }
         const scroll=preview.scrollTop;

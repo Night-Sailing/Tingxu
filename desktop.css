@@ -507,9 +507,11 @@
   .playlist-choice-list > button { text-align: left; }
   .artist-preview-dialog { width: min(690px, calc(100vw - 30px)); }
   .artist-preview-message { min-height: 18px; }
-  .artist-preview-tracks { overflow: auto; height: min(310px, 36vh); padding-left: 27px; margin: 0; scrollbar-gutter: stable; }
-  .artist-preview-tracks li { padding: 6px 4px; border-bottom: 1px solid var(--line); }
-  .artist-preview-tracks li span { color: var(--secondary); margin-left: 9px; font-size: 12px; }
+  .artist-preview-tracks { overflow: auto; height: min(310px, 36vh); padding: 0; margin: 0; scrollbar-gutter: stable; }
+  .artist-preview-tracks li { display: grid; grid-template-columns: 5.5ch minmax(0, 1fr); gap: 9px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .artist-preview-track-number { justify-self: end; color: var(--secondary); font-variant-numeric: tabular-nums; }
+  .artist-preview-track-content { overflow-wrap: anywhere; }
+  .artist-preview-track-content span { color: var(--secondary); margin-inline-start: 9px; font-size: 12px; }
   #toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 11px; }
   #toast button { border: 0; background: #ffffff26; color: white; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
 

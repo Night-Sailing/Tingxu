@@ -363,8 +363,9 @@
 
     const DL_DIR_KEY='music-player-dl-dir';
     const downloadTasks=[];
+    let defaultDownloadDir='';
     function dlDir(){
-      return durableStorage.getItem(DL_DIR_KEY)||'D:\\音乐下载';
+      return durableStorage.getItem(DL_DIR_KEY)||defaultDownloadDir;
     }
 
     async function desktopCall(method,...args){
@@ -384,11 +385,17 @@
       input.id='dl-dir-input';
       input.className='nc-input';
       input.value=dlDir();
+      input.placeholder='使用系统下载目录';
       input.spellcheck=false;
       const save=path=>{
-        durableStorage.setItem(DL_DIR_KEY,path.trim()||'D:\\音乐下载');
+        durableStorage.setItem(DL_DIR_KEY,path.trim());
         input.value=dlDir();
       };
+      fetch('/api/dl_default_dir').then(response=>response.json()).then(data=>{
+        if(!data.ok)return;
+        defaultDownloadDir=data.dir;
+        if(!input.value)input.value=dlDir();
+      }).catch(()=>{});
       input.addEventListener('change',()=>{
         try{save(input.value);}catch(error){input.value=dlDir();}
       });
@@ -433,6 +440,7 @@
         const result=await response.json();
         if(!result.ok)throw new Error(result.error||'无法启动下载');
         task.id=result.task;
+        task.dir=result.dir||dir;
         task.message='正在下载…';
         await pollDownload(task);
       }catch(error){

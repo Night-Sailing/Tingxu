@@ -27,6 +27,7 @@ import urllib.request
 import webview
 
 BASE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+DATA_ROOT = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'MusicPlayerDesktop')
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120.0 Safari/537.36')
 METING = 'https://api.qijieya.cn/meting/'
@@ -160,7 +161,7 @@ _MDL_LOCK = threading.Lock()
 _MDL_CLIENTS = {}
 _MDL_READY = False
 _MDL_ERROR = ''
-_MDL_WORK_DIR = r'D:\听序\musicdl_outputs'
+_MDL_WORK_DIR = os.path.join(DATA_ROOT, 'musicdl_outputs')
 
 
 def _patch_musicdl():
@@ -769,8 +770,7 @@ def artist_search_page(name, source, page, artist_id=''):
 
 # ------------------------------------------------------------- 播放缓存
 
-CACHE_ROOT = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
-                          'MusicPlayerDesktop', 'cache')
+CACHE_ROOT = os.path.join(DATA_ROOT, 'cache')
 CACHE_LIMIT_BYTES = 1024 * 1024 * 1024  # 1 GB
 WHOLE_PLAYBACK_LIMIT = 32 * 1024 * 1024
 _PREFETCH_LOCK = threading.Lock()
@@ -824,7 +824,8 @@ def cache_prune():
 
 _DL_TASKS = {}
 _DL_LOCK = threading.Lock()
-DEFAULT_DL_DIR = r'D:\音乐下载'
+LEGACY_DL_DIR = r'D:\音乐下载'
+DEFAULT_DL_DIR = LEGACY_DL_DIR if os.path.isdir(LEGACY_DL_DIR) else os.path.join(os.path.expanduser('~'), 'Downloads', '听序')
 
 
 def safe_filename(name):
@@ -919,9 +920,7 @@ LIBRARY_LOCK = threading.Lock()
 
 
 def library_path():
-    base = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
-                        'MusicPlayerDesktop')
-    return os.path.join(base, 'library.json')
+    return os.path.join(DATA_ROOT, 'library.json')
 
 
 def read_library():

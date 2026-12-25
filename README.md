@@ -61,6 +61,20 @@ python -m PyInstaller "音乐播放器-final.spec" --noconfirm
 
 Run `python launcher.py` to start the app from source. The packaged executable is written to `dist/`.
 
+To build the Windows x64 installer, use Inno Setup 6.7 and place the WebView2 bootstrapper and Simplified Chinese installer messages in `dist/` before compiling:
+
+```powershell
+Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'dist/MicrosoftEdgeWebview2Setup.exe'
+Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile 'dist/ChineseSimplified.isl'
+$bootstrapperSignature = Get-AuthenticodeSignature 'dist/MicrosoftEdgeWebview2Setup.exe'
+if ($bootstrapperSignature.Status -ne 'Valid' -or $bootstrapperSignature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
+    throw 'The WebView2 bootstrapper must have a valid Microsoft signature.'
+}
+ISCC tingxu-setup.iss
+```
+
+Share the `听序-<version>-安装包-x64.exe` file from `dist/`. Setup installs for the current user, adds a Start menu shortcut, and installs WebView2 online if it is missing.
+
 Desktop playback downloads the complete track before serving it from the cache. Concurrent playback and prefetch requests share one download. The player loads audio files up to 32 MiB before starting playback. Larger files use local byte ranges for playback and seeking.
 
 Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\MusicPlayerDesktop\library.json`. This file is independent of the executable and is retained when rebuilding or moving the application.
