@@ -1,6 +1,6 @@
     const homePages=new Map();
-    const qqFeatured=['8740590963','7403172634'];
-    let homePlatform='netease',homeRequest=0,searchType='songs',catalogRequest=0,searchCatalog=null;
+    let homePlatform='netease',homeRequest=0,homeLoadingKey=null;
+    let searchType='songs',catalogRequest=0,searchCatalog=null;
     let importRequest=0,musicTab='tracks',selectingFavorites=false;
     const favoriteSelection=new Set();
 
@@ -13,50 +13,76 @@
     function homePageKey(){
       return homePlatform==='qq'?'qq':'netease:'+($('playlist-category')?.value||'');
     }
-    function renderHomeCards(){
+    function homePageSize(){
+      const view=$('view-home');
+      const grid=$('playlist-grid');
+      const style=getComputedStyle(grid);
+      const tracks=style.gridTemplateColumns.split(' ');
+      const columnWidth=parseFloat(tracks[0]);
+      if(!columnWidth)return 12;
+      const headerHeight=Math.max(0,grid.getBoundingClientRect().top-view.getBoundingClientRect().top);
+      const rowHeight=columnWidth+61+parseFloat(style.rowGap);
+      const rows=Math.ceil((view.clientHeight-headerHeight)/rowHeight);
+      return Math.max(12,Math.min(50,tracks.length*Math.max(1,rows)));
+    }
+    function renderHomeCards(appendedFrom=0){
       const page=homePages.get(homePageKey());
-      if(!page)return;
-      renderPlaylistCards($('playlist-grid'),page.items,'home');
-      if(!page.items.length)$('playlist-grid').textContent=page.error||'暂无歌单。';
+      if(!page||homeLoadingKey===homePageKey())return;
+      const grid=$('playlist-grid');
+      renderPlaylistCards(grid,page.items.slice(appendedFrom),'home',appendedFrom>0);
+      if(!page.items.length&&!page.error)grid.textContent='暂无歌单。';
       const status=$('playlist-page-status');
-      status.textContent=page.error||'已显示 '+page.items.length+' 张'+(page.hasMore?'':' · 已到底');
-      $('playlist-more').hidden=!page.hasMore;
+      status.textContent=page.error?'加载失败 · '+page.error+'。可点「刷新」重试。':
+        page.hasMore||!page.items.length?'':'已显示 '+page.items.length+' 张歌单';
     }
     function mergePlaylistCards(previous,incoming){
       return [...new Map([...previous,...incoming].map(item=>[playlistKey(item),item])).values()];
     }
+    function loadMoreHomeIfNeeded(){
+      const view=$('view-home');
+      const page=homePages.get(homePageKey());
+      if(!view.classList.contains('active')||homeLoadingKey||!page?.hasMore||page.error)return;
+      const remaining=view.scrollHeight-view.clientHeight-view.scrollTop;
+      if(remaining<=(view.scrollTop>0?220:1))void loadHomePlaylists({append:true});
+    }
     async function loadHomePlaylists({append=false,refresh=false}={}){
       const key=homePageKey();
+      if(homeLoadingKey===key)return;
       const platform=homePlatform;
       const existing=homePages.get(key);
       const token=++homeRequest;
-      if(existing&&!append&&!refresh){renderHomeCards();$('playlist-more').disabled=false;return;}
-      $('playlist-page-status').textContent='正在读取歌单…';
-      $('playlist-more').disabled=true;
-      if(!existing){$('playlist-grid').textContent='正在读取歌单…';$('playlist-more').hidden=true;}
+      const grid=$('playlist-grid');
+      if(existing&&!append&&!refresh){
+        homeLoadingKey=null;
+        grid.setAttribute('aria-busy','false');
+        renderHomeCards();
+        requestAnimationFrame(loadMoreHomeIfNeeded);
+        return;
+      }
+      homeLoadingKey=key;
+      grid.setAttribute('aria-busy','true');
+      $('playlist-page-status').textContent=append?'正在加载更多歌单…':'正在读取歌单…';
+      if(!existing)grid.replaceChildren();
+      if(!append)$('view-home').scrollTop=0;
+      const previousCount=append?existing.items.length:0;
       try{
-        let page;
-        if(platform==='qq'){
-          const replies=await Promise.allSettled(qqFeatured.map(async id=>{
-            const data=await playlistRequest('/api/detail',{server:'qq',id,refresh:refresh?1:0});
-            return detailPlaylist(data.detail,{id,source:'qq'});
-          }));
-          const items=replies.filter(reply=>reply.status==='fulfilled').map(reply=>reply.value);
-          if(!items.length)throw new Error('QQ 音乐精选暂不可用，可以刷新重试。');
-          page={items,hasMore:false,error:items.length<qqFeatured.length?'部分 QQ 音乐精选暂不可用，可以刷新重试。':''};
-        }else{
-          const offset=append?existing.nextOffset:0;
-          page=await playlistRequest('/api/playlists',{category:$('playlist-category').value,offset,limit:12,refresh:refresh?1:0});
-          if(append)page.items=mergePlaylistCards(existing.items,page.items);
-        }
+        const offset=append?existing.nextOffset:0;
+        const page=await playlistRequest('/api/playlists',{server:platform,category:platform==='qq'?'':$('playlist-category').value,
+          offset,limit:homePageSize(),refresh:refresh?1:0});
         if(token!==homeRequest)return;
+        if(append)page.items=mergePlaylistCards(existing.items,page.items);
+        if(append&&page.hasMore&&(page.items.length===previousCount||page.nextOffset<=offset)){
+          throw new Error('来源暂未返回新的歌单');
+        }
         homePages.set(key,page);
       }catch(error){
         if(token!==homeRequest)return;
         homePages.set(key,{...existing,items:existing?.items||[],error:error.message});
       }
-      $('playlist-more').disabled=false;
-      renderHomeCards();
+      homeLoadingKey=null;
+      grid.setAttribute('aria-busy','false');
+      renderHomeCards(previousCount);
+      requestAnimationFrame(loadMoreHomeIfNeeded);
     }
     function searchKeyword(){return $('search-input').value.trim();}
     function showSearchType(type){
@@ -85,7 +111,7 @@
       const cards=$('search-catalog-cards');
       more.disabled=true;
       if(!append){cards.replaceChildren();more.hidden=true;searchCatalog=null;}
-      if(!query){status.textContent='输入关键词开始搜索。';return;}
+      if(!query){status.textContent='';return;}
       status.textContent='正在搜索…';
       try{
         if(type==='artists'){
@@ -438,14 +464,21 @@
 
     function setupPlaylistViews(){
       for(const button of document.querySelectorAll('[data-plat]'))button.addEventListener('click',()=>{
+        if(homePlatform===button.dataset.plat)return;
         homePlatform=button.dataset.plat;
+        $('view-home').scrollTop=0;
         for(const platform of document.querySelectorAll('[data-plat]'))platform.setAttribute('aria-pressed',String(platform===button));
         $('playlist-category-label').hidden=homePlatform!=='netease';
         void loadHomePlaylists();
       });
-      $('playlist-category').addEventListener('change',()=>{void loadHomePlaylists();});
+      $('playlist-category').addEventListener('change',()=>{
+        $('view-home').scrollTop=0;
+        void loadHomePlaylists();
+      });
       $('pl-refresh').addEventListener('click',()=>{void loadHomePlaylists({refresh:true});});
-      $('playlist-more').addEventListener('click',()=>{void loadHomePlaylists({append:true});});
+      const home=$('view-home');
+      home.addEventListener('scroll',loadMoreHomeIfNeeded,{passive:true});
+      new ResizeObserver(loadMoreHomeIfNeeded).observe(home);
       $('pl-back').addEventListener('click',()=>{
         if(detailFrom==='user')openMusic('user');
         else if(detailFrom==='favorites')openMusic('playlists');

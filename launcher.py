@@ -343,6 +343,74 @@ def playlist_page(offset=0, limit=12, category='', query='', refresh=False):
             'total': total, 'nextOffset': next_offset, 'hasMore': bool(rows) and next_offset < total}
 
 
+def qq_diss_request(pid, offset, limit):
+    return {
+        'module': 'music.srfDissInfo.DissInfo', 'method': 'CgiGetDiss',
+        'param': {'disstid': int(pid), 'dirid': 0, 'song_begin': offset, 'song_num': limit, 'tag': 1},
+    }
+
+
+def qq_playlist_rpc(requests):
+    body = {'comm': {'ct': 24, 'cv': 4747474}, **requests}
+    query = urllib.parse.urlencode({'format': 'json', 'data': json.dumps(body, separators=(',', ':'))})
+    result = fetch_json('https://u.y.qq.com/cgi-bin/musicu.fcg?' + query,
+                        {'User-Agent': UA, 'Referer': REFERER_BY_SOURCE['qq']}, timeout=8)
+    if result.get('code') != 0:
+        raise ValueError('QQ 音乐歌单详情暂不可用')
+    return result
+
+
+def qq_cover_url(url):
+    if url.startswith('http://'):
+        return 'https://' + url[len('http://'):]
+    return url
+
+
+def qq_playlist_page(offset=0, limit=12, refresh=False):
+    offset, limit = max(0, int(offset)), max(1, min(int(limit), 50))
+    key = ('qq-playlist-page', offset, limit)
+    if refresh:
+        with _CACHE_LOCK:
+            _CACHE.pop(key, None)
+
+    def load():
+        query = urllib.parse.urlencode({
+            'picmid': 1, 'format': 'json', 'inCharset': 'utf8', 'outCharset': 'utf-8',
+            'platform': 'yqq', 'categoryId': 10000000, 'sortId': 5,
+            'sin': offset, 'ein': offset + limit - 1,
+        })
+        data = fetch_json('https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?' + query,
+                          {'User-Agent': UA, 'Referer': REFERER_BY_SOURCE['qq']}, timeout=8)
+        if data.get('code') != 0 or not isinstance(data.get('data'), dict):
+            raise ValueError('QQ 音乐歌单目录暂不可用')
+        page = data['data']
+        rows = page.get('list') or []
+        items = [{
+            'id': str(row['dissid']), 'name': row.get('dissname') or '',
+            'cover': qq_cover_url(row.get('imgurl') or ''), 'source': 'qq',
+            'desc': row.get('introduction') or '', 'count': None,
+        } for row in rows if str(row.get('dissid') or '').isdecimal() and row.get('dissname')]
+        for start in range(0, len(items), 12):
+            batch = items[start:start + 12]
+            requests = {f'diss{index}': qq_diss_request(item['id'], 0, 1) for index, item in enumerate(batch)}
+            try:
+                result = qq_playlist_rpc(requests)
+            except (ValueError, OSError):
+                continue
+            for index, item in enumerate(batch):
+                reply = result.get(f'diss{index}') or {}
+                details = reply.get('data') or {}
+                total = details.get('total_song_num')
+                if reply.get('code') == 0 and details.get('code') == 0 and isinstance(total, int):
+                    item['count'] = total
+        next_offset = offset + len(rows)
+        total = int(page.get('sum') or 0)
+        return {'items': items, 'total': total, 'nextOffset': next_offset,
+                'hasMore': bool(rows) and next_offset < total}
+
+    return cached(key, load)
+
+
 def netease_track_metadata(track):
     album = track.get('album') or track.get('al') or {}
     artists = track.get('artists') or track.get('ar') or []
@@ -454,7 +522,52 @@ def platform_playlist(server, pid):
     }
 
 
+def qq_track_metadata(track):
+    album = track.get('album') or {}
+    album_mid = album.get('mid') or track.get('albummid') or ''
+    return {
+        'songid': track.get('mid') or track.get('songmid') or '', 'source': 'qq',
+        'name': track.get('name') or track.get('songname') or '',
+        'artist': ' / '.join(artist.get('name', '') for artist in track.get('singer') or []),
+        'album': album.get('name') or track.get('albumname') or '', 'duration': track.get('interval') or 0,
+        'pic': 'https://y.gtimg.cn/music/photo_new/T002R150x150M000' + album_mid + '.jpg' if album_mid else '',
+    }
+
+
 def qq_playlist_metadata(pid):
+    limit = 500
+    offset = 0
+    tracks = []
+    info = {}
+    total = None
+    previous = None
+    while True:
+        try:
+            reply = qq_playlist_rpc({'diss': qq_diss_request(pid, offset, limit)}).get('diss') or {}
+            data = reply.get('data') or {}
+            if reply.get('code') != 0 or data.get('code') != 0 or not data.get('dirinfo', {}).get('id'):
+                raise ValueError('QQ 音乐无法读取这张歌单')
+        except (ValueError, OSError):
+            if not info:
+                return qq_legacy_playlist_metadata(pid)
+            break
+        info = data['dirinfo']
+        total = data.get('total_song_num', info.get('songnum', total))
+        rows = data.get('songlist') or []
+        signature = tuple(track.get('mid') for track in rows)
+        if not rows or signature == previous:
+            break
+        previous = signature
+        tracks.extend(qq_track_metadata(track) for track in rows if track.get('mid'))
+        if not data.get('hasmore'):
+            break
+        offset += limit
+    return {'id': pid, 'name': info.get('title') or '歌单 ' + pid, 'source': 'qq',
+            'cover': qq_cover_url(info.get('picurl') or ''), 'description': info.get('desc') or '',
+            'count': len(tracks), 'reportedCount': total, 'tracks': tracks}
+
+
+def qq_legacy_playlist_metadata(pid):
     query = urllib.parse.urlencode({'type': 1, 'json': 1, 'utf8': 1, 'disstid': pid, 'format': 'json'})
     url = 'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?' + query
     data = fetch_json(url, {'User-Agent': UA, 'Referer': REFERER_BY_SOURCE['qq']}, timeout=8)
@@ -462,16 +575,9 @@ def qq_playlist_metadata(pid):
     if data.get('code') != 0 or not lists:
         raise ValueError('QQ 音乐无法读取这张歌单')
     playlist = lists[0]
-    tracks = [{
-        'songid': track.get('songmid') or '',
-        'name': track.get('songname') or '', 'source': 'qq',
-        'artist': ' / '.join(artist.get('name', '') for artist in track.get('singer') or []),
-        'album': track.get('albumname') or '', 'duration': track.get('interval') or 0,
-        'pic': ('https://y.gtimg.cn/music/photo_new/T002R150x150M000' + track['albummid'] + '.jpg')
-               if track.get('albummid') else '',
-    } for track in playlist.get('songlist') or [] if track.get('songmid')]
+    tracks = [qq_track_metadata(track) for track in playlist.get('songlist') or [] if track.get('songmid')]
     return {'id': pid, 'name': playlist.get('dissname') or '歌单 ' + pid, 'source': 'qq',
-            'cover': playlist.get('logo') or '', 'description': playlist.get('desc') or '',
+            'cover': qq_cover_url(playlist.get('logo') or ''), 'description': playlist.get('desc') or '',
             'count': len(tracks), 'reportedCount': playlist.get('songnum'), 'tracks': tracks}
 
 
@@ -954,9 +1060,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
         if path == '/api/playlists':
             try:
-                query = param('query').strip()[:150]
-                result = playlist_page(param('offset', '0'), param('limit', '12'),
-                                       param('category'), query, param('refresh') == '1')
+                offset, limit = param('offset', '0'), param('limit', '12')
+                refresh = param('refresh') == '1'
+                if param('server') == 'qq':
+                    result = qq_playlist_page(offset, limit, refresh)
+                else:
+                    result = playlist_page(offset, limit, param('category'), param('query').strip()[:150], refresh)
                 self._json({'ok': True, **result})
             except Exception as exc:
                 self._json({'ok': False, 'error': str(exc)[:200], 'items': []})

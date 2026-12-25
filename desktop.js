@@ -246,10 +246,14 @@
         title.append(name,artist);
         row.append(makeArtwork(track.pic||track.cover,'queue-artwork'));
         row.append(title);
-        const duration=document.createElement('span');
-        duration.className='queue-duration';
-        duration.textContent=fmtDur(track.duration)||'—';
-        row.append(duration);
+        const seconds=index===current?(dom.audio.duration||state.currentTrack?.duration||track.duration):track.duration;
+        const time=seconds>0?fmtDur(seconds):'';
+        if(time){
+          const duration=document.createElement('span');
+          duration.className='queue-duration';
+          duration.textContent=time;
+          row.append(duration);
+        }
         if(failed)row.append(action('重试',()=>playQueueIndex(index)));
         const remove=action('',()=>removeQueueEntry(track),'desk-queue-remove');
         remove.innerHTML=ICONS.trash;
@@ -794,17 +798,25 @@
         updateSeekPreview(null);
       });
       for(const button of [lyrics,queue,downloads])button.setAttribute('aria-expanded','false');
-      $('queue-close').addEventListener('click',()=>showPanel(activePanel));
+      const closePanel=()=>{
+        const queueWasOpen=activePanel==='queue';
+        showPanel(activePanel);
+        if(queueWasOpen)queue.focus();
+      };
+      $('queue-close').addEventListener('click',closePanel);
       $('queue-locate').addEventListener('click',locateQueueTrack);
+      document.addEventListener('click',event=>{
+        if(activePanel==='queue'&&!event.target.closest?.('#desk-panel, #queue-btn, dialog[open]'))showPanel('queue');
+      },true);
       document.addEventListener('keydown',event=>{
-        if(event.key!=='Escape')return;
+        if(event.key!=='Escape'||document.querySelector('dialog[open]'))return;
         const popup=document.querySelector('#playmode-menu[open],.player-popover[open]');
         if(popup){
           popup.open=false;
           popup.querySelector('summary').focus();
           return;
         }
-        if(activePanel)showPanel(activePanel);
+        if(activePanel)closePanel();
         else if(!$('now-playing').hidden)setNowPlaying(false);
       });
       document.addEventListener('click',event=>{

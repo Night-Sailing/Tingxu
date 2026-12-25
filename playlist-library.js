@@ -94,7 +94,7 @@
       }
       return cover;
     }
-    function renderPlaylistCards(grid,items,from){
+    function renderPlaylistCards(grid,items,from,append=false){
       const cards=document.createDocumentFragment();
       for(const input of items){
         const playlist=from==='user'?input:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input))||input;
@@ -136,7 +136,8 @@
         }
         cards.append(card);
       }
-      grid.replaceChildren(cards);
+      if(append)grid.append(cards);
+      else grid.replaceChildren(cards);
     }
     function renderFavGrid(){
       renderPlaylistCards($('fav-grid'),favPlaylists,'favorites');

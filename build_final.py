@@ -195,21 +195,20 @@ html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs h
 OLD = '    <div class="nc-content">'
 assert OLD in html
 NEW = '''    <div id="view-home" class="nc-view active">
-      <div class="nc-home-head">
+      <header class="catalog-heading">
         <h2>发现歌单</h2>
-        <button class="desk-button" id="pl-refresh">刷新</button>
-      </div>
-      <div class="playlist-filters" aria-label="歌单来源">
-        <button type="button" class="desk-button" data-plat="netease" aria-pressed="true">网易云</button>
-        <button type="button" class="desk-button" data-plat="qq" aria-pressed="false">QQ 音乐</button>
-        <label id="playlist-category-label">分类 <select id="playlist-category">
+        <div class="catalog-tabs" role="group" aria-label="歌单来源">
+          <button type="button" class="desk-button" data-plat="netease" aria-pressed="true">网易云</button>
+          <button type="button" class="desk-button" data-plat="qq" aria-pressed="false">QQ 音乐</button>
+        </div>
+        <label id="playlist-category-label" class="catalog-filter">分类 <select id="playlist-category">
           <option value="">推荐</option><option>华语</option><option>欧美</option><option>日语</option>
           <option>韩语</option><option>流行</option><option>摇滚</option><option>轻音乐</option>
         </select></label>
-      </div>
-      <div id="playlist-grid" class="pl-grid"><div class="pl-loading">正在加载推荐歌单⋯⋯</div></div>
-      <div class="playlist-page-footer"><span id="playlist-page-status" role="status"></span>
-        <button id="playlist-more" class="desk-button" hidden>加载更多</button></div>
+        <button class="desk-button catalog-heading-action" id="pl-refresh" type="button">刷新</button>
+      </header>
+      <div id="playlist-grid" class="pl-grid"></div>
+      <p id="playlist-page-status" class="playlist-page-footer" role="status"></p>
     </div>
 
     <div id="view-favorites" class="nc-view">
@@ -315,7 +314,7 @@ EXTRA_JS = r'''
         box=document.createElement('div');
         box.className='desk-search-status';
         box.appendChild(st);
-        tabs.querySelector('.desk-search-heading').after(box);
+        tabs.querySelector('.catalog-heading').after(box);
       }
     }
     function switchView(name, nav){
@@ -1145,12 +1144,15 @@ html = html.replace('<div id="settings-box" class="nc-box"></div>', '''<div id="
         <p id="backup-feedback" role="status"></p>
       </div>''', 1)
 html = html.replace('<div id="view-search" class="nc-view">', '''<div id="view-search" class="nc-view">
-      <header class="desk-search-heading"><h2>搜索结果</h2><div id="search-actions"></div></header>
-      <div id="search-types" class="playlist-filters" aria-label="搜索类型">
-        <button type="button" class="desk-button" data-search-type="songs" aria-pressed="true">歌曲</button>
-        <button type="button" class="desk-button" data-search-type="playlists" aria-pressed="false">歌单</button>
-        <button type="button" class="desk-button" data-search-type="artists" aria-pressed="false">歌手</button>
-      </div>
+      <header class="catalog-heading">
+        <h2>搜索结果</h2>
+        <div id="search-types" class="catalog-tabs" role="group" aria-label="搜索类型">
+          <button type="button" class="desk-button" data-search-type="songs" aria-pressed="true">歌曲</button>
+          <button type="button" class="desk-button" data-search-type="playlists" aria-pressed="false">歌单</button>
+          <button type="button" class="desk-button" data-search-type="artists" aria-pressed="false">歌手</button>
+        </div>
+        <div id="search-actions" class="catalog-heading-action"></div>
+      </header>
       <div id="search-catalog" hidden>
         <p id="search-catalog-status" role="status"></p>
         <div id="search-catalog-cards"></div>
@@ -1163,7 +1165,7 @@ pane = re.search(
 assert pane
 html = html[:pane.start()].rstrip() + html[pane.end():]
 dock = '''<aside id="desk-panel" hidden aria-label="播放面板">
-    <button type="button" id="queue-close" class="desk-button" aria-label="关闭播放面板">×</button>
+    <button type="button" id="queue-close" class="desk-button" aria-label="关闭播放面板" title="关闭"></button>
     <section data-panel="queue" hidden aria-labelledby="queue-heading">
       <div class="queue-header"><h2 id="queue-heading">播放队列 <small id="queue-count"></small></h2>
         <button id="queue-locate" class="desk-button" type="button">定位当前</button></div>

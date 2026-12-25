@@ -352,9 +352,11 @@
     content: ""; width: 8px; height: 8px; border-top: 1px solid currentColor;
     border-right: 1px solid currentColor; transform: translate(2px, -2px);
   }
-  #window-close::before, #window-close::after { content: ""; width: 12px; height: 1px; background: currentColor; }
-  #window-close::before { transform: rotate(45deg); }
-  #window-close::after { transform: rotate(-45deg); }
+  :is(#window-close,#queue-close)::before, :is(#window-close,#queue-close)::after {
+    content: ""; grid-area: 1 / 1; width: 12px; height: 1px; background: currentColor;
+  }
+  :is(#window-close,#queue-close)::before { transform: rotate(45deg); }
+  :is(#window-close,#queue-close)::after { transform: rotate(-45deg); }
   .nc-search-row { max-width: 620px; margin: 0 auto; gap: 8px; }
   .nc-input { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); min-height: 41px; font-size: 14px; }
   .nc-input:focus { border-color: var(--green); background: var(--surface); box-shadow: 0 0 0 2px #c9dfd3; }
@@ -370,11 +372,15 @@
   .nc-btn:hover, .desk-button:hover, .detail-act:not(.detail-play):hover, .pl-tools button:hover { background: var(--mint); border-color: #bbd2c3; }
   .nc-view { padding: 27px clamp(20px, 3vw, 46px) 30px; }
   .nc-home-head { gap: 14px; margin-bottom: 23px; }
-  .nc-home-head h2, .desk-search-heading h2 { margin: 0; font-size: clamp(24px, 2.35vw, 38px); font-weight: 750; line-height: 1.2; color: var(--ink); letter-spacing: -.045em; }
+  .nc-home-head h2, .catalog-heading h2 { margin: 0; font-size: clamp(24px, 2.35vw, 38px); font-weight: 750; line-height: 1.2; color: var(--ink); letter-spacing: -.045em; }
   .nc-home-head > span { display: none; }
   .pl-switch button, .pl-switch button.active { border: 1px solid var(--line); background: var(--surface); color: var(--green-deep); }
   .pl-switch button:hover { color: var(--green-deep); border-color: var(--green); }
-  .pl-grid { grid-template-columns: repeat(auto-fill,minmax(175px,1fr)); gap: 25px 18px; max-width: 1460px; }
+  .pl-grid {
+    grid-template-columns: repeat(auto-fill,minmax(clamp(148px, 9.6vw, 245px),1fr));
+    gap: 25px 18px;
+  }
+  #view-home, #view-search.active { padding-inline: clamp(20px, 2vw, 34px); scrollbar-gutter: stable; }
   .pl-cover { border-radius: 13px; background: #e4ebe3; }
   .pl-fallback, .pl-detail-ph { background: linear-gradient(145deg,#d3e3d7,#639381); color: #122e24; }
   .pl-card { min-width: 0; }
@@ -399,11 +405,18 @@
   .desk-panel-button:is([aria-expanded="true"],:hover) { background: var(--mint); color: var(--green-deep); }
   #fav-track-list:not([hidden]) { min-height: 42px; color: var(--secondary); }
   .nc-tabs { display: none; }
-  #view-search.active { display: block; padding: 27px clamp(20px, 3vw, 46px) 30px; }
+  #view-search.active { display: block; padding-block: 27px 30px; }
   #load-more-btn { color: var(--green-deep); }
   .pl-switch .refresh { width: auto; height: auto; padding: 7px 12px; border-radius: 8px; }
-  .desk-search-heading { display: flex; align-items: center; justify-content: space-between; gap: 11px; flex-wrap: wrap; }
+  .catalog-heading { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 18px; }
+  .catalog-heading-action { margin-left: auto; }
+  .catalog-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--nav); }
+  .catalog-tabs button { min-height: 30px; padding: 5px 12px; border-color: transparent; background: transparent; }
+  .catalog-tabs button[aria-pressed="true"] { border-color: var(--line); background: var(--surface); }
+  .catalog-filter { display: flex; align-items: center; gap: 7px; color: var(--secondary); }
   #search-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+  #view-search:not(:has(#search-status:not(:empty))) #search-actions,
+  .desk-search-status:has(#search-status:empty), #search-catalog-status:empty { display: none; }
   .desk-search-status { min-height: 41px; padding: 12px 0 8px; color: var(--secondary); }
   #view-search .nc-content, #view-search .nc-list-pane { display: block; height: auto; overflow: visible; min-width: 0; }
   #view-search .search-mini-list { max-height: none; overflow: visible; }
@@ -525,7 +538,7 @@
   #desk-panel > section { display: flex; flex-direction: column; min-height: 0; height: 100%; }
   #desk-panel h2 { padding: 1px 0 0 4px; margin: 0; font-size: 19px; color: var(--ink); }
   #desk-panel h2 small { font-size: 12px; color: var(--secondary); padding-left: 6px; font-weight: 500; }
-  #queue-close { position: absolute; top: 12px; right: 12px; font-size: 18px; padding: 3px 9px; }
+  #queue-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
   .queue-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 35px 12px 0; }
   #queue-locate { min-height: 27px; padding: 3px 8px; font-size: 12px; }
   #download-items { margin-top: 9px; }
@@ -563,7 +576,6 @@
   @media (max-width: 975px) {
     .nc-side { width: 154px; padding-inline: 11px; }
     .nc-brand { font-size: 20px; gap: 9px; }
-    .pl-grid { grid-template-columns: repeat(auto-fill,minmax(157px,1fr)); }
   }
 
 
@@ -673,16 +685,18 @@
   .desk-button.desk-danger { background: #a83233; color: white; border-color: #a83233; }
   .desk-button.desk-danger:hover { background: #872526; }
   .desk-button[aria-pressed="true"] { background: var(--mint); border-color: #b7cfc0; font-weight: 650; }
-  .playlist-filters, .collection-actions, .selection-bar, .playlist-page-footer {
+  .playlist-filters, .collection-actions, .selection-bar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
   }
   .playlist-filters { margin-bottom: 17px; }
   .playlist-filters label, #import-platform-label { color: var(--secondary); }
-  .playlist-filters select, #import-platform {
+  .playlist-filters select, .catalog-filter select, #import-platform {
     min-height: 34px; padding: 5px 8px; border: 1px solid var(--line);
     border-radius: 8px; color: var(--ink); background: var(--surface); font: inherit;
   }
-  .playlist-page-footer { margin-top: 24px; color: var(--secondary); }
+  .playlist-page-footer { margin: 18px 0 0; color: var(--secondary); }
+  .playlist-page-footer:empty { margin: 0; }
+  #playlist-grid > .pl-empty { grid-column: 1 / -1; }
   .playlist-card-open { display: block; width: 100%; padding: 0; text-align: left; border: 0; background: none; cursor: pointer; color: inherit; }
   .pl-card { position: relative; }
   .pl-card .pl-cover, .pl-detail-cover, .queue-artwork, .import-artwork, .artist-artwork {
@@ -717,7 +731,11 @@
   .artist-candidate:hover { background: var(--mint); }
   .artist-candidate small { display: block; color: var(--secondary); margin-top: 4px; }
   .artist-candidates > .desk-button { justify-self: start; }
-  .playlist-dialog { width: min(440px, calc(100vw - 30px)); max-height: calc(100vh - 36px); padding: 22px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--surface); box-shadow: 0 14px 50px #112d2050; }
+  .playlist-dialog {
+    position: fixed; inset: 0; margin: auto; height: fit-content; overflow: auto;
+    width: min(440px, calc(100vw - 30px)); max-height: calc(100vh - 36px); padding: 22px;
+    border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--surface); box-shadow: 0 14px 50px #112d2050;
+  }
   .playlist-dialog::backdrop { background: #17282255; }
   .playlist-dialog h2 { margin: 0 0 14px; font-size: 20px; }
   .playlist-dialog-body > p { color: var(--secondary); margin: 0 0 10px; }
@@ -793,7 +811,7 @@
           <button id="load-more-btn" class="nc-btn">加载更多</button>
         </div>
       </div>
-      <div class="nc-status"><span data-i18n="searchStatusIdle" id="search-status">尚未搜索，试试输入“周杰伦”？</span><span id="search-count">0</span></div>
+      <div class="nc-status"><span id="search-status" role="status"></span><span id="search-count">0</span></div>
     </div>
 
     <div id="nc-tabs" class="nc-tabs hidden">
@@ -808,21 +826,20 @@
     </div>
 
     <div id="view-home" class="nc-view active">
-      <div class="nc-home-head">
+      <header class="catalog-heading">
         <h2>发现歌单</h2>
-        <button class="desk-button" id="pl-refresh">刷新</button>
-      </div>
-      <div class="playlist-filters" aria-label="歌单来源">
-        <button type="button" class="desk-button" data-plat="netease" aria-pressed="true">网易云</button>
-        <button type="button" class="desk-button" data-plat="qq" aria-pressed="false">QQ 音乐</button>
-        <label id="playlist-category-label">分类 <select id="playlist-category">
+        <div class="catalog-tabs" role="group" aria-label="歌单来源">
+          <button type="button" class="desk-button" data-plat="netease" aria-pressed="true">网易云</button>
+          <button type="button" class="desk-button" data-plat="qq" aria-pressed="false">QQ 音乐</button>
+        </div>
+        <label id="playlist-category-label" class="catalog-filter">分类 <select id="playlist-category">
           <option value="">推荐</option><option>华语</option><option>欧美</option><option>日语</option>
           <option>韩语</option><option>流行</option><option>摇滚</option><option>轻音乐</option>
         </select></label>
-      </div>
-      <div id="playlist-grid" class="pl-grid"><div class="pl-loading">正在加载推荐歌单⋯⋯</div></div>
-      <div class="playlist-page-footer"><span id="playlist-page-status" role="status"></span>
-        <button id="playlist-more" class="desk-button" hidden>加载更多</button></div>
+        <button class="desk-button catalog-heading-action" id="pl-refresh" type="button">刷新</button>
+      </header>
+      <div id="playlist-grid" class="pl-grid"></div>
+      <p id="playlist-page-status" class="playlist-page-footer" role="status"></p>
     </div>
 
     <div id="view-favorites" class="nc-view">
@@ -887,12 +904,15 @@
     </div>
 
     <div id="view-search" class="nc-view">
-      <header class="desk-search-heading"><h2>搜索结果</h2><div id="search-actions"></div></header>
-      <div id="search-types" class="playlist-filters" aria-label="搜索类型">
-        <button type="button" class="desk-button" data-search-type="songs" aria-pressed="true">歌曲</button>
-        <button type="button" class="desk-button" data-search-type="playlists" aria-pressed="false">歌单</button>
-        <button type="button" class="desk-button" data-search-type="artists" aria-pressed="false">歌手</button>
-      </div>
+      <header class="catalog-heading">
+        <h2>搜索结果</h2>
+        <div id="search-types" class="catalog-tabs" role="group" aria-label="搜索类型">
+          <button type="button" class="desk-button" data-search-type="songs" aria-pressed="true">歌曲</button>
+          <button type="button" class="desk-button" data-search-type="playlists" aria-pressed="false">歌单</button>
+          <button type="button" class="desk-button" data-search-type="artists" aria-pressed="false">歌手</button>
+        </div>
+        <div id="search-actions" class="catalog-heading-action"></div>
+      </header>
       <div id="search-catalog" hidden>
         <p id="search-catalog-status" role="status"></p>
         <div id="search-catalog-cards"></div>
@@ -914,7 +934,7 @@
     </div>
   </main>
 <aside id="desk-panel" hidden aria-label="播放面板">
-    <button type="button" id="queue-close" class="desk-button" aria-label="关闭播放面板">×</button>
+    <button type="button" id="queue-close" class="desk-button" aria-label="关闭播放面板" title="关闭"></button>
     <section data-panel="queue" hidden aria-labelledby="queue-heading">
       <div class="queue-header"><h2 id="queue-heading">播放队列 <small id="queue-count"></small></h2>
         <button id="queue-locate" class="desk-button" type="button">定位当前</button></div>
@@ -1066,7 +1086,6 @@
         perSourceCount:"每个源加载",
         perSourceCountTail:"首结果",
         loadMore:"加载更多",
-        searchStatusIdle:"尚未搜索，试试输入“林俊杰”？",
         searchStatusSearching:"正在搜索中…",
         searchStatusDone:"搜索完成。",
         searchStatusNoSource:"请至少选择一个音乐源。",
@@ -1149,7 +1168,6 @@
         perSourceCount:"Per source",
         perSourceCountTail:"results",
         loadMore:"Load more",
-        searchStatusIdle:"No search yet. Try typing \"JJ Lin\"?",
         searchStatusSearching:"Searching…",
         searchStatusDone:"Search completed.",
         searchStatusNoSource:"Please select at least one music source.",
@@ -2358,7 +2376,7 @@
       }
       return cover;
     }
-    function renderPlaylistCards(grid,items,from){
+    function renderPlaylistCards(grid,items,from,append=false){
       const cards=document.createDocumentFragment();
       for(const input of items){
         const playlist=from==='user'?input:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input))||input;
@@ -2400,7 +2418,8 @@
         }
         cards.append(card);
       }
-      grid.replaceChildren(cards);
+      if(append)grid.append(cards);
+      else grid.replaceChildren(cards);
     }
     function renderFavGrid(){
       renderPlaylistCards($('fav-grid'),favPlaylists,'favorites');
@@ -2937,10 +2956,14 @@
         title.append(name,artist);
         row.append(makeArtwork(track.pic||track.cover,'queue-artwork'));
         row.append(title);
-        const duration=document.createElement('span');
-        duration.className='queue-duration';
-        duration.textContent=fmtDur(track.duration)||'—';
-        row.append(duration);
+        const seconds=index===current?(dom.audio.duration||state.currentTrack?.duration||track.duration):track.duration;
+        const time=seconds>0?fmtDur(seconds):'';
+        if(time){
+          const duration=document.createElement('span');
+          duration.className='queue-duration';
+          duration.textContent=time;
+          row.append(duration);
+        }
         if(failed)row.append(action('重试',()=>playQueueIndex(index)));
         const remove=action('',()=>removeQueueEntry(track),'desk-queue-remove');
         remove.innerHTML=ICONS.trash;
@@ -3485,17 +3508,25 @@
         updateSeekPreview(null);
       });
       for(const button of [lyrics,queue,downloads])button.setAttribute('aria-expanded','false');
-      $('queue-close').addEventListener('click',()=>showPanel(activePanel));
+      const closePanel=()=>{
+        const queueWasOpen=activePanel==='queue';
+        showPanel(activePanel);
+        if(queueWasOpen)queue.focus();
+      };
+      $('queue-close').addEventListener('click',closePanel);
       $('queue-locate').addEventListener('click',locateQueueTrack);
+      document.addEventListener('click',event=>{
+        if(activePanel==='queue'&&!event.target.closest?.('#desk-panel, #queue-btn, dialog[open]'))showPanel('queue');
+      },true);
       document.addEventListener('keydown',event=>{
-        if(event.key!=='Escape')return;
+        if(event.key!=='Escape'||document.querySelector('dialog[open]'))return;
         const popup=document.querySelector('#playmode-menu[open],.player-popover[open]');
         if(popup){
           popup.open=false;
           popup.querySelector('summary').focus();
           return;
         }
-        if(activePanel)showPanel(activePanel);
+        if(activePanel)closePanel();
         else if(!$('now-playing').hidden)setNowPlaying(false);
       });
       document.addEventListener('click',event=>{
@@ -3525,8 +3556,8 @@
 
 
     const homePages=new Map();
-    const qqFeatured=['8740590963','7403172634'];
-    let homePlatform='netease',homeRequest=0,searchType='songs',catalogRequest=0,searchCatalog=null;
+    let homePlatform='netease',homeRequest=0,homeLoadingKey=null;
+    let searchType='songs',catalogRequest=0,searchCatalog=null;
     let importRequest=0,musicTab='tracks',selectingFavorites=false;
     const favoriteSelection=new Set();
 
@@ -3539,50 +3570,76 @@
     function homePageKey(){
       return homePlatform==='qq'?'qq':'netease:'+($('playlist-category')?.value||'');
     }
-    function renderHomeCards(){
+    function homePageSize(){
+      const view=$('view-home');
+      const grid=$('playlist-grid');
+      const style=getComputedStyle(grid);
+      const tracks=style.gridTemplateColumns.split(' ');
+      const columnWidth=parseFloat(tracks[0]);
+      if(!columnWidth)return 12;
+      const headerHeight=Math.max(0,grid.getBoundingClientRect().top-view.getBoundingClientRect().top);
+      const rowHeight=columnWidth+61+parseFloat(style.rowGap);
+      const rows=Math.ceil((view.clientHeight-headerHeight)/rowHeight);
+      return Math.max(12,Math.min(50,tracks.length*Math.max(1,rows)));
+    }
+    function renderHomeCards(appendedFrom=0){
       const page=homePages.get(homePageKey());
-      if(!page)return;
-      renderPlaylistCards($('playlist-grid'),page.items,'home');
-      if(!page.items.length)$('playlist-grid').textContent=page.error||'暂无歌单。';
+      if(!page||homeLoadingKey===homePageKey())return;
+      const grid=$('playlist-grid');
+      renderPlaylistCards(grid,page.items.slice(appendedFrom),'home',appendedFrom>0);
+      if(!page.items.length&&!page.error)grid.textContent='暂无歌单。';
       const status=$('playlist-page-status');
-      status.textContent=page.error||'已显示 '+page.items.length+' 张'+(page.hasMore?'':' · 已到底');
-      $('playlist-more').hidden=!page.hasMore;
+      status.textContent=page.error?'加载失败 · '+page.error+'。可点「刷新」重试。':
+        page.hasMore||!page.items.length?'':'已显示 '+page.items.length+' 张歌单';
     }
     function mergePlaylistCards(previous,incoming){
       return [...new Map([...previous,...incoming].map(item=>[playlistKey(item),item])).values()];
     }
+    function loadMoreHomeIfNeeded(){
+      const view=$('view-home');
+      const page=homePages.get(homePageKey());
+      if(!view.classList.contains('active')||homeLoadingKey||!page?.hasMore||page.error)return;
+      const remaining=view.scrollHeight-view.clientHeight-view.scrollTop;
+      if(remaining<=(view.scrollTop>0?220:1))void loadHomePlaylists({append:true});
+    }
     async function loadHomePlaylists({append=false,refresh=false}={}){
       const key=homePageKey();
+      if(homeLoadingKey===key)return;
       const platform=homePlatform;
       const existing=homePages.get(key);
       const token=++homeRequest;
-      if(existing&&!append&&!refresh){renderHomeCards();$('playlist-more').disabled=false;return;}
-      $('playlist-page-status').textContent='正在读取歌单…';
-      $('playlist-more').disabled=true;
-      if(!existing){$('playlist-grid').textContent='正在读取歌单…';$('playlist-more').hidden=true;}
+      const grid=$('playlist-grid');
+      if(existing&&!append&&!refresh){
+        homeLoadingKey=null;
+        grid.setAttribute('aria-busy','false');
+        renderHomeCards();
+        requestAnimationFrame(loadMoreHomeIfNeeded);
+        return;
+      }
+      homeLoadingKey=key;
+      grid.setAttribute('aria-busy','true');
+      $('playlist-page-status').textContent=append?'正在加载更多歌单…':'正在读取歌单…';
+      if(!existing)grid.replaceChildren();
+      if(!append)$('view-home').scrollTop=0;
+      const previousCount=append?existing.items.length:0;
       try{
-        let page;
-        if(platform==='qq'){
-          const replies=await Promise.allSettled(qqFeatured.map(async id=>{
-            const data=await playlistRequest('/api/detail',{server:'qq',id,refresh:refresh?1:0});
-            return detailPlaylist(data.detail,{id,source:'qq'});
-          }));
-          const items=replies.filter(reply=>reply.status==='fulfilled').map(reply=>reply.value);
-          if(!items.length)throw new Error('QQ 音乐精选暂不可用，可以刷新重试。');
-          page={items,hasMore:false,error:items.length<qqFeatured.length?'部分 QQ 音乐精选暂不可用，可以刷新重试。':''};
-        }else{
-          const offset=append?existing.nextOffset:0;
-          page=await playlistRequest('/api/playlists',{category:$('playlist-category').value,offset,limit:12,refresh:refresh?1:0});
-          if(append)page.items=mergePlaylistCards(existing.items,page.items);
-        }
+        const offset=append?existing.nextOffset:0;
+        const page=await playlistRequest('/api/playlists',{server:platform,category:platform==='qq'?'':$('playlist-category').value,
+          offset,limit:homePageSize(),refresh:refresh?1:0});
         if(token!==homeRequest)return;
+        if(append)page.items=mergePlaylistCards(existing.items,page.items);
+        if(append&&page.hasMore&&(page.items.length===previousCount||page.nextOffset<=offset)){
+          throw new Error('来源暂未返回新的歌单');
+        }
         homePages.set(key,page);
       }catch(error){
         if(token!==homeRequest)return;
         homePages.set(key,{...existing,items:existing?.items||[],error:error.message});
       }
-      $('playlist-more').disabled=false;
-      renderHomeCards();
+      homeLoadingKey=null;
+      grid.setAttribute('aria-busy','false');
+      renderHomeCards(previousCount);
+      requestAnimationFrame(loadMoreHomeIfNeeded);
     }
     function searchKeyword(){return $('search-input').value.trim();}
     function showSearchType(type){
@@ -3611,7 +3668,7 @@
       const cards=$('search-catalog-cards');
       more.disabled=true;
       if(!append){cards.replaceChildren();more.hidden=true;searchCatalog=null;}
-      if(!query){status.textContent='输入关键词开始搜索。';return;}
+      if(!query){status.textContent='';return;}
       status.textContent='正在搜索…';
       try{
         if(type==='artists'){
@@ -3964,14 +4021,21 @@
 
     function setupPlaylistViews(){
       for(const button of document.querySelectorAll('[data-plat]'))button.addEventListener('click',()=>{
+        if(homePlatform===button.dataset.plat)return;
         homePlatform=button.dataset.plat;
+        $('view-home').scrollTop=0;
         for(const platform of document.querySelectorAll('[data-plat]'))platform.setAttribute('aria-pressed',String(platform===button));
         $('playlist-category-label').hidden=homePlatform!=='netease';
         void loadHomePlaylists();
       });
-      $('playlist-category').addEventListener('change',()=>{void loadHomePlaylists();});
+      $('playlist-category').addEventListener('change',()=>{
+        $('view-home').scrollTop=0;
+        void loadHomePlaylists();
+      });
       $('pl-refresh').addEventListener('click',()=>{void loadHomePlaylists({refresh:true});});
-      $('playlist-more').addEventListener('click',()=>{void loadHomePlaylists({append:true});});
+      const home=$('view-home');
+      home.addEventListener('scroll',loadMoreHomeIfNeeded,{passive:true});
+      new ResizeObserver(loadMoreHomeIfNeeded).observe(home);
       $('pl-back').addEventListener('click',()=>{
         if(detailFrom==='user')openMusic('user');
         else if(detailFrom==='favorites')openMusic('playlists');
@@ -4722,7 +4786,7 @@
         box=document.createElement('div');
         box.className='desk-search-status';
         box.appendChild(st);
-        tabs.querySelector('.desk-search-heading').after(box);
+        tabs.querySelector('.catalog-heading').after(box);
       }
     }
     function switchView(name, nav){
