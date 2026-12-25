@@ -3949,11 +3949,17 @@
       const previous=target?.artist?.id===artist.id?target.artist:null;
       const progress={...artist,offset:previous?.offset||0,endReached:Boolean(previous?.endReached),
         failedAlbums:[...(previous?.failedAlbums||[])],searchPages:{...previous?.searchPages},
-        searchEnds:{...previous?.searchEnds},searchSignatures:{...previous?.searchSignatures}};
+        searchEnds:{...previous?.searchEnds},searchSignatures:{...previous?.searchSignatures},fullNeteaseSearch:true};
+      if(!previous?.fullNeteaseSearch){
+        delete progress.searchPages.netease;
+        delete progress.searchEnds.netease;
+        delete progress.searchSignatures.netease;
+      }
       const key=target?playlistKey(target):'';
       const removed=playlistEdits[key]||[];
       let known=target?normalizePlaylistTracks(target):[];
-      let working=false,scanning=false,paused=false;
+      const albumAttempts=new Map();
+      let working=false,paused=false;
       const controller=new AbortController();
       const {dialog,body,footer,summary}=showPlaylistDialog(artist.name+' · 歌手歌单','');
       dialog.classList.add('artist-preview-dialog');
@@ -3968,22 +3974,27 @@
       const message=document.createElement('p');
       message.className='artist-preview-message';
       message.setAttribute('role','status');
-      const scan=action('继续扫描专辑',()=>{void scanCatalog();});
+      const scan=action('继续自动收录',()=>{void collectArtistTracks();});
       const pause=action('暂停扫描',()=>{
         paused=true;
         pause.disabled=true;
         message.textContent='当前批次完成后暂停。';
       });
-      const retry=action('重试缺失专辑',()=>{void scanCatalog(true);});
+      const retry=action('重试缺失专辑',()=>{void collectArtistTracks('retry');});
       const source=document.createElement('select');
       source.setAttribute('aria-label','补充搜索平台');
       for(const [value,label] of Object.entries({netease:'网易云',qq:'QQ 音乐',joox:'JOOX',kuwo:'酷我'}))source.add(new Option(label,value));
-      const supplement=action('按歌手名补查',()=>{void searchMore();});
+      const supplement=action('按歌手名补查',()=>{void collectArtistTracks('supplement');});
       source.addEventListener('change',()=>renderPreview(''));
       tools.append(scan,pause,retry,source,supplement);
       const save=action(target?'保存补充结果':'保存为自建歌单',saveArtist,'desk-button desk-primary');
       body.append(details,tools,message,preview);
       footer.append(save);
+
+      function autoWorkRemaining(){
+        return (artist.id&&(!progress.endReached||pendingAlbumRetries().length))||
+          !progress.searchEnds.netease;
+      }
 
       function renderPreview(status=''){
         const sourceText=Object.entries(Object.groupBy(known,track=>track.source)).map(([platform,rows])=>
@@ -3992,11 +4003,10 @@
         details.textContent=['已收录 '+known.length+' 首',sourceText,catalog,
           progress.failedAlbums.length?'有 '+progress.failedAlbums.length+' 张专辑未返回曲目':''].filter(Boolean).join(' · ');
         message.textContent=status;
-        scan.hidden=!artist.id||progress.endReached||scanning;
-        scan.disabled=working;
+        scan.hidden=working||!autoWorkRemaining();
         retry.hidden=!progress.failedAlbums.length;
         retry.disabled=working;
-        pause.hidden=!scanning||progress.endReached;
+        pause.hidden=!working;
         pause.disabled=paused;
         supplement.disabled=working||Boolean(progress.searchEnds[source.value]);
         supplement.textContent=progress.searchEnds[source.value]?'该源已查完':'按歌手名补查';
@@ -4017,62 +4027,110 @@
         preview.scrollTop=scroll;
       }
 
-      async function scanCatalog(onlyRetry=false){
-        if(working)return;
-        working=true;
-        scanning=!onlyRetry;
-        paused=false;
-        const retryIds=onlyRetry?progress.failedAlbums.slice(0,8):[];
-        renderPreview('正在读取网易云专辑…');
-        try{
-          do{
-            const offset=progress.offset;
-            const data=await playlistRequest('/api/artist/catalog',{id:artist.id,offset,retry:retryIds.join(',')},
-              AbortSignal.any([controller.signal,AbortSignal.timeout(35000)]));
-            if(!dialog.open)return;
-            const normalized=normalizePlaylistTracks({id:'artist-'+artist.id,source:'netease',tracks:data.items});
-            known=mergeArtistTracks(known,normalized,removed);
-            progress.failedAlbums=[...new Set([...progress.failedAlbums.filter(id=>!retryIds.includes(id)),...data.failedAlbums])];
-            if(!onlyRetry){
-              progress.offset=data.nextOffset;
-              progress.endReached=data.endReached;
-              if(progress.offset===offset&&!data.endReached){renderPreview('目录没有返回新页，可以重试。');return;}
-            }
-            const hasNextBatch=scanning&&!progress.endReached;
-            renderPreview(hasNextBatch?(paused?'已暂停，可继续扫描或保存。':'正在读取下一批专辑…'):'');
-          }while(scanning&&!progress.endReached&&!paused);
-        }catch(error){if(dialog.open)renderPreview('专辑读取失败 · '+error.message);}
-        finally{
-          working=false;
-          scanning=false;
-          if(dialog.open)renderPreview(message.textContent);
+      const canContinue=()=>dialog.open&&!paused;
+
+      function pendingAlbumRetries(){
+        return progress.failedAlbums.filter(id=>(albumAttempts.get(id)||0)<6);
+      }
+
+      async function readArtistPage(path,params,timeout){
+        const attempts=params.source&&params.source!=='netease'?1:3;
+        for(let attempt=1;;attempt++){
+          try{
+            const data=await playlistRequest(path,params,AbortSignal.any([controller.signal,AbortSignal.timeout(timeout)]));
+            if(params.source==='netease'&&!data.received&&!data.endReached)throw new Error('该源本页暂未返回结果');
+            return data;
+          }catch(error){
+            if(attempt>=attempts||!canContinue())throw error;
+            await new Promise(resolve=>setTimeout(resolve,500*attempt));
+            if(!canContinue())throw error;
+          }
         }
       }
 
-      async function searchMore(){
+      async function readCatalogBatch(retryIds=[]){
+        const offset=progress.offset;
+        const data=await readArtistPage('/api/artist/catalog',{id:artist.id,offset,retry:retryIds.join(',')},35000);
+        if(!dialog.open)return;
+        const normalized=normalizePlaylistTracks({id:'artist-'+artist.id,source:'netease',tracks:data.items});
+        known=mergeArtistTracks(known,normalized,removed);
+        progress.failedAlbums=[...new Set([...progress.failedAlbums.filter(id=>!retryIds.includes(id)),...data.failedAlbums])];
+        if(retryIds.length){
+          for(const id of retryIds)albumAttempts.set(id,(albumAttempts.get(id)||0)+1);
+        }else{
+          if(data.nextOffset<=offset&&!data.endReached)throw new Error('目录没有返回新页');
+          progress.offset=data.nextOffset;
+          progress.endReached=data.endReached;
+        }
+      }
+
+      async function retryMissingAlbums(){
+        let delay=500;
+        for(let ids=pendingAlbumRetries();canContinue()&&ids.length;ids=pendingAlbumRetries()){
+          for(let start=0;canContinue()&&start<ids.length;start+=8){
+            renderPreview('正在重试缺失专辑 · 尚有 '+progress.failedAlbums.length+' 张…');
+            await readCatalogBatch(ids.slice(start,start+8));
+          }
+          if(canContinue()&&pendingAlbumRetries().length){
+            await new Promise(resolve=>setTimeout(resolve,delay));
+            delay=Math.min(delay*2,2000);
+          }
+        }
+      }
+
+      async function searchArtistPages(platform){
+        const signatures=new Set([progress.searchSignatures[platform]]);
+        while(canContinue()&&!progress.searchEnds[platform]){
+          const page=progress.searchPages[platform]||1;
+          renderPreview('正在从 '+(playlistPlatforms[platform]||platform)+' 补查第 '+page+' 页…');
+          const data=await readArtistPage('/api/artist/search-page',{name:artist.name,id:artist.id||'',source:platform,page},28000);
+          if(!dialog.open)return;
+          if(!data.received&&!data.endReached)throw new Error('该源本页暂未返回结果');
+          const rows=data.items.map((track,index)=>apiToLegacy(track,'artist-'+platform+'-'+page,index));
+          known=mergeArtistTracks(known,rows,removed);
+          const signature=data.pageSignature||rows.map(track=>playlistTrackKey(track)).sort().join('\n');
+          if(data.received)progress.searchPages[platform]=page+1;
+          progress.searchEnds[platform]=data.endReached||Boolean(signature&&signatures.has(signature))||
+            (platform!=='netease'&&page>=10);
+          if(signature){
+            signatures.add(signature);
+            progress.searchSignatures[platform]=signature;
+          }
+        }
+      }
+
+      async function collectArtistTracks(mode='auto'){
         if(working)return;
         const platform=source.value;
-        const page=progress.searchPages[platform]||1;
-        if(page>10){renderPreview('已达到该源本次搜索的页数上限。');return;}
         working=true;
-        renderPreview('正在从 '+(playlistPlatforms[platform]||platform)+' 补查第 '+page+' 页…');
+        paused=false;
+        const issues=[];
         try{
-          const data=await playlistRequest('/api/artist/search-page',{name:artist.name,id:artist.id||'',source:platform,page},
-            AbortSignal.any([controller.signal,AbortSignal.timeout(28000)]));
-          if(!dialog.open)return;
-          const rows=data.items.map((track,index)=>apiToLegacy(track,'artist-'+platform+'-'+page,index));
-          const total=known.length;
-          known=mergeArtistTracks(known,rows,removed);
-          if(data.received)progress.searchPages[platform]=page+1;
-          const signature=rows.map(track=>playlistTrackKey(track)).sort().join('\n');
-          const repeated=Boolean(signature&&progress.searchSignatures[platform]===signature);
-          progress.searchSignatures[platform]=signature;
-          if(data.endReached||repeated||page>=10&&data.received)progress.searchEnds[platform]=true;
-          renderPreview(repeated?'该源重复返回上一页，可切换平台继续补查。':data.endReached
-            ?'该源已到末页，本页新增 '+(known.length-total)+' 首。':data.received
-              ?'本页新增 '+(known.length-total)+' 首。':'该源本页没有返回结果，可重试或切换平台。');
-        }catch(error){if(dialog.open)renderPreview('补查失败 · '+error.message);}
-        finally{working=false;if(dialog.open)renderPreview(message.textContent);}
+          if(mode==='auto'&&artist.id){
+            try{
+              while(canContinue()&&!progress.endReached){
+                renderPreview('正在扫描网易云专辑…');
+                await readCatalogBatch();
+              }
+            }catch(error){issues.push('专辑扫描中断 · '+error.message);}
+          }
+          if(mode!=='supplement'&&artist.id){
+            try{
+              if(mode==='retry')albumAttempts.clear();
+              await retryMissingAlbums();
+            }catch(error){issues.push('专辑重试中断 · '+error.message);}
+          }
+          if(mode!=='retry'&&canContinue()){
+            try{await searchArtistPages(mode==='auto'?'netease':platform);}
+            catch(error){issues.push('歌手名补查中断 · '+error.message);}
+          }
+        }finally{
+          working=false;
+          if(dialog.open){
+            const status=paused?'已暂停，可继续收录或保存。':issues.join('；');
+            renderPreview(status||(mode==='auto'?'本次自动收录完成。':''));
+          }
+        }
       }
 
       function saveArtist(){
@@ -4098,8 +4156,7 @@
       }
 
       renderPreview();
-      if(artist.id&&!progress.endReached)void scanCatalog();
-      if(!artist.id&&!known.length)void searchMore();
+      if(autoWorkRemaining())void collectArtistTracks();
     }
 
     function setupPlaylistViews(){

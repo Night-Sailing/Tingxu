@@ -24,6 +24,23 @@ class ArtistTests(unittest.TestCase):
         self.assertFalse(page['endReached'])
         self.assertEqual(page['failedAlbums'], ['12'])
 
+    def test_netease_search_continues_past_ten_pages_and_identifies_unfiltered_pages(self):
+        other_artist = {'id': 201, 'name': 'Unrelated', 'artists': [{'id': 2, 'name': 'Example Artist'}]}
+        owned = {'id': 202, 'name': 'Last', 'artists': [{'id': 1, 'name': 'Example Artist'}]}
+        responses = [{'songs': [other_artist], 'songCount': 551}, {'songs': [], 'songCount': 551},
+                     {'songs': [owned], 'songCount': 551}]
+        with patch.object(launcher, 'netease_metadata', side_effect=[{'result': result} for result in responses]) as search:
+            unmatched = launcher.artist_search_page('Example Artist', 'netease', 11, '1')
+            empty = launcher.artist_search_page('Example Artist', 'netease', 12, '1')
+            last = launcher.artist_search_page('Example Artist', 'netease', 12, '1')
+        self.assertEqual([call.kwargs['offset'] for call in search.call_args_list], [500, 550, 550])
+        self.assertEqual(unmatched['items'], [])
+        self.assertEqual(unmatched['pageSignature'], '201')
+        self.assertFalse(unmatched['endReached'])
+        self.assertFalse(empty['endReached'])
+        self.assertEqual([row['id'] for row in last['items']], ['202'])
+        self.assertTrue(last['endReached'])
+
     def test_keeps_searching_after_one_page_without_new_tracks(self):
         first = {'title': 'First', 'artist': 'Example Artist'}
         last = {'title': 'Last', 'artist': 'Example Artist'}

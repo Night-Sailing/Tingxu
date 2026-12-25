@@ -740,23 +740,25 @@ def artist_catalog(artist_id, offset=0, retry_ids=()):
 
 
 def artist_search_page(name, source, page, artist_id=''):
-    if source not in ('netease', 'qq', 'kuwo', 'joox') or not 1 <= page <= 10:
+    if source not in ('netease', 'qq', 'kuwo', 'joox') or page < 1 or (source != 'netease' and page > 10):
         raise ValueError('不支持该音源或页码')
     exact_name = norm(name)
     if source == 'netease':
         offset = (page - 1) * 50
         result = netease_metadata('search/get/web', s=name, type=1, limit=50, offset=offset).get('result') or {}
         songs = result.get('songs') or []
+        total = result.get('songCount')
         rows = []
         for song in songs:
-            credits = song.get('artists') or []
+            credits = song.get('artists') or song.get('ar') or []
             matches = any(str(credit.get('id')) == artist_id if artist_id else norm(credit.get('name')) == exact_name
                           for credit in credits)
             if matches and song.get('id'):
                 row = netease_track_metadata(song)
                 rows.append(dict(row, id=row['songid'], title=row['name']))
         return {'items': rows, 'received': len(songs),
-                'endReached': offset + len(songs) >= (result.get('songCount') or 0)}
+                'endReached': offset + len(songs) >= total if isinstance(total, int) else 0 < len(songs) < 50,
+                'pageSignature': ','.join(sorted(str(song['id']) for song in songs if song.get('id')))}
     # This search endpoint cannot distinguish an empty last page from throttling.
     mapped = 'tencent' if source == 'qq' else source
     rows = meting_search_retry(name, mapped, limit=50, page=page, tries=1)
