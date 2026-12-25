@@ -52,3 +52,11 @@ python mobile_gateway.py --host TAILSCALE_IPV4 --port 4533 --config "PATH_TO_OLD
 配置文件提供现有的登录账号。网关也会读取与配置文件同目录的旧 `library.json`，保留原有歌单和当前的「每日推荐」内容。旧推荐任务由旧网关负责。新网关通过听序按歌名和歌手匹配旧歌单里的曲目。
 
 The `main` branch tracks `origin/main` on the D: drive. After verifying each update, commit its source changes and run `git push origin main`.
+
+## 项目来源与免责声明
+
+听序基于 CharlesPikachu 的 MusicSquare 改编，由本仓库独立维护。听序调整了网页播放器界面，并扩展了 Windows 桌面版、歌单管理和手机播放网关。感谢原作者及贡献者。[MusicSquare 原项目](https://github.com/CharlesPikachu/musicsquare)
+
+原项目采用 Apache License 2.0，仓库附有原项目的[许可证副本](LICENSES/MusicSquare-Apache-2.0.txt)。
+
+听序按现状提供。第三方音源的内容及可用性以各平台实际服务为准，音乐、歌词、封面等内容的相关权利归各自权利人所有。请遵守适用法律和平台服务条款，并在获得授权的范围内使用相关内容。
