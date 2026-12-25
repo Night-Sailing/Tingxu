@@ -45,7 +45,7 @@
   }
   #toolbar-search {
     max-width: 580px; height: var(--toolbar-control-height); padding: 3px 4px 3px 15px;
-    background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--control-radius);
   }
   #toolbar-search:focus-within { border-color: #8cab99; box-shadow: 0 0 0 3px #deebe1; }
   #toolbar-search #search-input {
@@ -54,7 +54,7 @@
   }
   #search-btn {
     display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0;
-    border: 0; border-radius: 50%; background: var(--mint); color: var(--green-deep); cursor: pointer;
+    border: 0; border-radius: var(--control-radius); background: var(--mint); color: var(--green-deep); cursor: pointer;
   }
   #search-btn:hover { background: #d3e8db; }
   #search-btn:active { background: #c4dfce; }
