@@ -187,11 +187,7 @@ html = html.replace('</style>', EXTRA_CSS + '\n</style>', 1)
 assert '<div class="nc-toolbar">' in html
 html = html.replace('<div class="nc-toolbar">', '''<div id="nc-toolbar" class="nc-toolbar">
       <div class="window-drag-space" aria-hidden="true"></div>
-      <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M19 12H5m7-7-7 7 7 7"/>
-        </svg>
-      </button>''', 1)
+      <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>&lt;</button>''', 1)
 html = html.replace('id="search-btn" class="nc-btn-primary"', 'id="search-btn" class="desk-button desk-primary"', 1)
 assert '<div class="nc-tabs">' in html
 html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs hidden">', 1)

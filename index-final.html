@@ -335,10 +335,9 @@
   #pl-back {
     position: absolute; inset-inline-start: var(--page-inset); top: 50%; transform: translateY(-50%);
     z-index: 2; app-region: no-drag; width: 34px; height: 34px; min-height: 34px; padding: 0;
-    background: transparent; border-color: transparent;
+    background: transparent; border-color: transparent; font-size: 20px; line-height: 1;
   }
   #pl-back:hover { background: var(--mint); }
-  #pl-back svg { width: 19px; height: 19px; flex: none; }
   .nc-search-row :is(.nc-input,.desk-button,.nc-btn) {
     height: var(--toolbar-control-height); min-height: var(--toolbar-control-height);
   }
@@ -812,11 +811,7 @@
   <main class="nc-main">
     <div id="nc-toolbar" class="nc-toolbar">
       <div class="window-drag-space" aria-hidden="true"></div>
-      <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M19 12H5m7-7-7 7 7 7"/>
-        </svg>
-      </button>
+      <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>&lt;</button>
       <div class="nc-search-row">
         <input id="search-input" class="nc-input" type="text" placeholder="搜索音乐、歌手，回车搜索" />
         <button id="search-btn" class="desk-button desk-primary">搜索</button>

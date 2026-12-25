@@ -46,10 +46,9 @@
   #pl-back {
     position: absolute; inset-inline-start: var(--page-inset); top: 50%; transform: translateY(-50%);
     z-index: 2; app-region: no-drag; width: 34px; height: 34px; min-height: 34px; padding: 0;
-    background: transparent; border-color: transparent;
+    background: transparent; border-color: transparent; font-size: 20px; line-height: 1;
   }
   #pl-back:hover { background: var(--mint); }
-  #pl-back svg { width: 19px; height: 19px; flex: none; }
   .nc-search-row :is(.nc-input,.desk-button,.nc-btn) {
     height: var(--toolbar-control-height); min-height: var(--toolbar-control-height);
   }
