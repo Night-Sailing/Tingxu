@@ -43,6 +43,23 @@
   .nc-toolbar > .nc-search-row {
     position: relative; z-index: 1; width: 100%; app-region: no-drag;
   }
+  #toolbar-search {
+    max-width: 580px; height: var(--toolbar-control-height); padding: 3px 4px 3px 15px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  }
+  #toolbar-search:focus-within { border-color: #8cab99; box-shadow: 0 0 0 3px #deebe1; }
+  #toolbar-search #search-input {
+    align-self: stretch; height: auto; min-height: 0; padding: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none;
+  }
+  #search-btn {
+    display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0;
+    border: 0; border-radius: 50%; background: var(--mint); color: var(--green-deep); cursor: pointer;
+  }
+  #search-btn:hover { background: #d3e8db; }
+  #search-btn:active { background: #c4dfce; }
+  #search-btn:focus-visible { outline-offset: 1px; }
+  #search-btn svg { width: 19px; height: 19px; }
   #pl-back {
     position: absolute; inset-inline-start: var(--page-inset); top: 50%; transform: translateY(-50%);
     z-index: 2; app-region: no-drag; width: 34px; height: 34px; min-height: 34px; padding: 0;

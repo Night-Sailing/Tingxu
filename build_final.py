@@ -188,7 +188,19 @@ assert '<div class="nc-toolbar">' in html
 html = html.replace('<div class="nc-toolbar">', '''<div id="nc-toolbar" class="nc-toolbar">
       <div class="window-drag-space" aria-hidden="true"></div>
       <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>&lt;</button>''', 1)
-html = html.replace('id="search-btn" class="nc-btn-primary"', 'id="search-btn" class="desk-button desk-primary"', 1)
+search_row = '''      <div class="nc-search-row">
+        <input id="search-input" class="nc-input" type="text" placeholder="搜索音乐、歌手，回车搜索" />
+        <button id="search-btn" class="nc-btn-primary">搜索</button>
+      </div>'''
+assert search_row in html
+html = html.replace(search_row, '''      <div id="toolbar-search" class="nc-search-row" role="search" aria-label="音乐搜索">
+        <input id="search-input" class="nc-input" type="text" role="searchbox" placeholder="搜索歌名或歌手" />
+        <button id="search-btn" type="button" aria-label="搜索" title="搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 4 4"/>
+          </svg>
+        </button>
+      </div>''', 1)
 assert '<div class="nc-tabs">' in html
 html = html.replace('<div class="nc-tabs">', '<div id="nc-tabs" class="nc-tabs hidden">', 1)
 

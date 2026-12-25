@@ -332,6 +332,23 @@
   .nc-toolbar > .nc-search-row {
     position: relative; z-index: 1; width: 100%; app-region: no-drag;
   }
+  #toolbar-search {
+    max-width: 580px; height: var(--toolbar-control-height); padding: 3px 4px 3px 15px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  }
+  #toolbar-search:focus-within { border-color: #8cab99; box-shadow: 0 0 0 3px #deebe1; }
+  #toolbar-search #search-input {
+    align-self: stretch; height: auto; min-height: 0; padding: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none;
+  }
+  #search-btn {
+    display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0;
+    border: 0; border-radius: 50%; background: var(--mint); color: var(--green-deep); cursor: pointer;
+  }
+  #search-btn:hover { background: #d3e8db; }
+  #search-btn:active { background: #c4dfce; }
+  #search-btn:focus-visible { outline-offset: 1px; }
+  #search-btn svg { width: 19px; height: 19px; }
   #pl-back {
     position: absolute; inset-inline-start: var(--page-inset); top: 50%; transform: translateY(-50%);
     z-index: 2; app-region: no-drag; width: 34px; height: 34px; min-height: 34px; padding: 0;
@@ -812,9 +829,13 @@
     <div id="nc-toolbar" class="nc-toolbar">
       <div class="window-drag-space" aria-hidden="true"></div>
       <button id="pl-back" type="button" class="desk-button" aria-label="返回" hidden>&lt;</button>
-      <div class="nc-search-row">
-        <input id="search-input" class="nc-input" type="text" placeholder="搜索音乐、歌手，回车搜索" />
-        <button id="search-btn" class="desk-button desk-primary">搜索</button>
+      <div id="toolbar-search" class="nc-search-row" role="search" aria-label="音乐搜索">
+        <input id="search-input" class="nc-input" type="text" role="searchbox" placeholder="搜索歌名或歌手" />
+        <button id="search-btn" type="button" aria-label="搜索" title="搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 4 4"/>
+          </svg>
+        </button>
       </div>
       <div class="nc-search-row">
         <input id="playlist-url-input" class="nc-input" type="text" placeholder="粘贴歌单链接或网易云歌单 ID，回车加载" />
@@ -1337,8 +1358,8 @@
         if(key) el.textContent = t(key);
       });
       dom.searchInput.placeholder = lang==='zh'
-        ? '输入歌名 / 歌手，回车搜索…'
-        : 'Type song / artist, press Enter…';
+        ? '搜索歌名或歌手'
+        : 'Search for a song or artist';
       dom.playlistNameInput.placeholder = lang==='zh'
         ? '例如：通勤歌单 / 宝可梦歌单'
         : 'e.g. Commute mix / Pokemon list';
