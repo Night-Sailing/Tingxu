@@ -168,8 +168,7 @@
         const title=document.createElement('strong');
         title.textContent=playlist.name;
         const detail=document.createElement('p');
-        detail.textContent=playlistPlatforms[source]+' · '+countForPlaylist(playlist)+
-          (playlist.reportedCount>playlist.tracks.length?'（来源标注 '+playlist.reportedCount+' 首）':'');
+        detail.textContent=playlistPlatforms[source]+' · '+countForPlaylist(playlist,true);
         text.append(title,detail);
         preview.append(makeArtwork(playlist.cover,'import-artwork'),text,
           action(isFavPlaylist(playlist)?'查看收藏':'确认收藏',()=>{

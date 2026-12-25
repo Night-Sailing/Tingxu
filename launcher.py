@@ -423,9 +423,51 @@ def netease_track_metadata(track):
     }
 
 
+def netease_ordered_playlist_tracks(playlist):
+    preview = {str(track['id']): netease_track_metadata(track)
+               for track in playlist.get('tracks') or [] if track.get('id')}
+    order = [str(entry['id']) for entry in playlist.get('trackIds') or [] if entry.get('id')]
+    if not order:
+        return list(preview.values())
+    missing = list(dict.fromkeys(track_id for track_id in order if track_id not in preview))
+
+    def read_batch(batch):
+        params = json.dumps([{'id': track_id} for track_id in batch], separators=(',', ':'))
+        try:
+            rows = netease_metadata('v3/song/detail', c=params).get('songs') or []
+        except (OSError, ValueError):
+            return {}
+        requested = set(batch)
+        return {str(track['id']): netease_track_metadata(track)
+                for track in rows if str(track.get('id')) in requested and track.get('name')}
+
+    if missing:
+        batches = [missing[start:start + 80] for start in range(0, len(missing), 80)]
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for batch in executor.map(read_batch, batches):
+                preview.update(batch)
+    return [preview[track_id] for track_id in order if track_id in preview]
+
+
 def netease_detail(pid):
-    """网易云歌单：官方优先，官方只给 10 首时用第三方补全为完整歌单。"""
+    """Read the public playlist order and fetch metadata for IDs outside the preview."""
     def build():
+        try:
+            data = netease_metadata('v6/playlist/detail', id=pid, n=1000, s=0)
+            playlist = data.get('playlist') or {}
+            if not playlist.get('id'):
+                raise ValueError('网易云没有返回歌单')
+            tracks = netease_ordered_playlist_tracks(playlist)
+            reported = playlist.get('trackCount')
+            return {
+                'id': pid, 'name': playlist.get('name', ''), 'cover': playlist.get('coverImgUrl', ''),
+                'description': playlist.get('description', ''), 'count': len(tracks),
+                'reportedCount': reported, 'complete': reported is not None and len(tracks) == reported,
+                'tracks': tracks, 'source': 'netease',
+            }
+        except (OSError, ValueError) as exc:
+            print('netease ordered playlist detail failed:', str(exc)[:120])
+
         official_detail = None
         try:
             data = netease_metadata('playlist/detail', id=pid)
@@ -439,19 +481,17 @@ def netease_detail(pid):
                     'cover': playlist.get('coverImgUrl', ''),
                     'description': playlist.get('description', ''),
                     'count': len(tracks),
-                    'reportedCount': playlist.get('trackCount'),
+                    'complete': False,
                     'tracks': tracks,
                     'source': 'netease',
                 }
         except Exception as exc:
             print('netease official detail failed:', str(exc)[:120])
 
-        if official_detail and official_detail['reportedCount'] == official_detail['count']:
-            return official_detail
-
         fallback_detail = None
         try:
             fallback_detail = platform_playlist('netease', pid)
+            fallback_detail['complete'] = False
             try:
                 items = cached('netease-raw-list', lambda: fetch_json(NETEASE_LIST).get('result') or [])
                 for p in items:
@@ -466,7 +506,6 @@ def netease_detail(pid):
                     fallback_detail['name'] = official_detail['name']
                 fallback_detail['cover'] = fallback_detail['cover'] or official_detail['cover']
                 fallback_detail['description'] = official_detail['description']
-                fallback_detail['reportedCount'] = official_detail['reportedCount']
         except Exception as exc:
             print('netease fallback detail failed:', str(exc)[:120])
 

@@ -145,8 +145,6 @@
   .pl-detail-head{display:flex;gap:18px;margin-bottom:16px;}
   .pl-detail-cover{width:150px;height:150px;border-radius:8px;object-fit:cover;background:#eee;flex:none;}
   .pl-detail-ph{display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#f7a9a9,#ec4141);color:#fff;font-size:22px;font-weight:600;letter-spacing:2px;}
-  .pl-fav{position:absolute;left:8px;bottom:8px;min-width:26px;height:26px;padding:0 6px;border-radius:13px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;z-index:2;}
-  .pl-fav:hover{background:#ec4141;}
   .nc-nav-item[data-nav="my"],#new-playlist-btn,#export-playlist-btn,.playlist-tab[data-tab="favorites"],.playlist-tab[data-tab="playlists"]{display:none!important;}
   .nc-side-btn.active{background:#ffecec;color:#ec4141;font-weight:600;}
   .nc-box{background:#fafafb;border:1px solid #f0f0f2;border-radius:10px;padding:18px;max-width:760px;}
@@ -427,8 +425,6 @@
   .pl-name { color: var(--ink); font-size: 14px; font-weight: 650; margin-top: 10px; line-height: 1.45; }
   .pl-author, .pl-empty, .pl-loading, .trk-foot, .import-tips { color: var(--secondary); }
   .pl-badge { display: none; }
-  .pl-fav { background: #18342bd9; }
-  .pl-fav:hover { background: var(--green-deep); }
   .pl-play { display: none; }
   .pl-detail-head { align-items: start; gap: 23px; }
   .pl-detail-info h2 { font-size: clamp(23px, 2vw, 30px); color: var(--ink); overflow-wrap: anywhere; }
@@ -737,8 +733,12 @@
   .playlist-page-footer { margin: 18px 0 0; color: var(--secondary); }
   .playlist-page-footer:empty { margin: 0; }
   #playlist-grid > .pl-empty { grid-column: 1 / -1; }
-  .playlist-card-open { display: block; width: 100%; padding: 0; text-align: left; border: 0; background: none; cursor: pointer; color: inherit; }
-  .pl-card { position: relative; }
+  .pl-card { position: relative; display: flex; flex-direction: column; }
+  .playlist-card-open {
+    display: flex; flex: 1; flex-direction: column; width: 100%; padding: 0;
+    text-align: left; border: 0; background: none; cursor: pointer; color: inherit;
+  }
+  .pl-card .pl-cover { flex: none; }
   .pl-card .pl-cover, .pl-detail-cover, .trk-cover, .queue-artwork, .import-artwork, .artist-artwork {
     position: relative; display: grid; place-items: center; overflow: hidden; background: var(--mint);
   }
@@ -748,11 +748,20 @@
   .artwork-placeholder { color: var(--green); font-size: 1.4em; }
   .pl-cover .artwork-placeholder, .pl-detail-cover .artwork-placeholder { font-size: 2.6em; }
   .pl-mask { z-index: 2; background: #17372bdc; color: #fff; white-space: nowrap; }
-  .pl-fav { top: 8px; bottom: auto; border: 0; height: 26px; font-size: 12px; }
-  .pl-author { display: block; padding-top: 2px; }
+  .pl-author {
+    display: flex; align-items: center; min-height: 30px; margin-top: auto; padding-right: 34px;
+  }
+  .pl-fav {
+    position: absolute; inset: auto 0 0 auto; display: grid; place-items: center;
+    width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--control-radius);
+    color: var(--secondary); background: transparent; cursor: pointer;
+  }
+  .pl-fav[aria-pressed="true"] { color: var(--green); }
+  .pl-fav:hover { color: var(--green-deep); background: var(--mint); }
+  .pl-fav svg { width: 16px; height: 16px; }
   .playlist-card-menu { position: absolute; bottom: 0; right: 0; }
+  .playlist-card-menu > summary { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; }
   .playlist-card-menu .track-menu-items { z-index: 5; }
-  .pl-card:has(.playlist-card-menu) .pl-author { padding-right: 34px; }
   .queue-artwork { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 7px; }
   .import-artwork { flex: 0 0 58px; width: 58px; height: 58px; border-radius: 8px; }
   .artist-artwork { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; }
@@ -2391,14 +2400,17 @@
         [...favPlaylists,{...playlist}]}))return;
       refreshPlaylistViews();
     }
-    function countForPlaylist(playlist){
+    function countForPlaylist(playlist,detail=false){
       const loaded=playlist.tracks?.length||0;
       const removed=(playlistEdits[playlistKey(playlist)]||[]).length;
-      if(playlist.reportedCount>loaded&&playlist.loaded){
-        return '已加载 '+visiblePlaylistTracks(playlist).length+' 首';
+      const visible=visiblePlaylistTracks(playlist).length;
+      if(playlist.reportedCount>loaded&&(playlist.loaded||loaded)){
+        const total=Math.max(visible,playlist.reportedCount-removed);
+        return detail?'已加载 '+visible+' / '+total+' 首':total+' 首';
       }
+      if(detail&&playlist.complete===false)return '已加载 '+visible+' 首';
       if(playlist.loaded||loaded||!playlist.source||playlist.source==='local'||isArtistPlaylist(playlist)){
-        return visiblePlaylistTracks(playlist).length+' 首';
+        return visible+' 首';
       }
       return Number.isFinite(playlist.count)?Math.max(0,playlist.count-removed)+' 首':'曲目数待获取';
     }
@@ -2423,7 +2435,9 @@
     function renderPlaylistCards(grid,items,from,append=false){
       const cards=document.createDocumentFragment();
       for(const input of items){
-        const playlist=from==='user'?input:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input))||input;
+        const saved=from==='user'?null:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input));
+        const betterCount=saved&&input!==saved&&input.count>(saved.reportedCount??saved.tracks?.length??saved.count??0);
+        const playlist=betterCount?{...saved,reportedCount:input.count}:saved||input;
         const card=document.createElement('article');
         card.className='pl-card';
         const target=action('',()=>openPlaylistCard(playlist,from),'playlist-card-open');
@@ -2455,9 +2469,13 @@
           menu.append(summary,items);
           card.append(menu);
         }else{
-          const favorite=action(isFavPlaylist(playlist)?'♥ 已收藏':'♡ 收藏',()=>toggleFavPlaylist(playlist),'pl-fav');
-          favorite.setAttribute('aria-pressed',String(isFavPlaylist(playlist)));
-          favorite.setAttribute('aria-label',(isFavPlaylist(playlist)?'取消收藏 ':'收藏 ')+playlist.name);
+          const selected=isFavPlaylist(playlist);
+          const favorite=action('',()=>toggleFavPlaylist(playlist),'pl-fav');
+          favorite.innerHTML=ICONS[selected?'heartOn':'heart'];
+          favorite.querySelector('svg').setAttribute('aria-hidden','true');
+          favorite.title=selected?'取消收藏':'收藏歌单';
+          favorite.setAttribute('aria-pressed',String(selected));
+          favorite.setAttribute('aria-label',(selected?'取消收藏 ':'收藏 ')+playlist.name);
           card.append(favorite);
         }
         cards.append(card);
@@ -2701,11 +2719,10 @@
       title.textContent=playlist.name;
       const count=document.createElement('span');
       count.className='detail-count';
-      count.textContent=countForPlaylist(playlist);
+      count.textContent=countForPlaylist(playlist,true);
       titleRow.append(title,count);
       const description=document.createElement('p');
-      description.textContent=playlist.reportedCount>tracks.length&&playlist.loaded
-        ?'来源标注 '+playlist.reportedCount+' 首 · '+(playlist.desc||''):(playlist.desc||'');
+      description.textContent=playlist.desc||'';
       const actions=document.createElement('div');
       actions.className='pl-detail-actions';
       const playAt=index=>void playTrack(tracks[index],{type:'detail',index,tracks,playlist});
@@ -2721,6 +2738,12 @@
       if((playlistEdits[playlistKey(playlist)]||[]).length)actions.append(action('已移除曲目',()=>restorePlaylistTracks(playlist)));
       if(!playlist.source||playlist.source==='local')actions.append(action('删除歌单',()=>deleteUserList(playlist)));
       info.append(titleRow,description,actions);
+      if(playlist.loadError&&tracks.length){
+        const status=document.createElement('p');
+        status.setAttribute('role','status');
+        status.textContent=playlist.loadError;
+        info.append(status);
+      }
       head.replaceChildren(makeArtwork(playlist.cover||tracks.find(track=>track.pic||track.cover)?.cover,'pl-detail-cover'),info);
       renderTrackList($('detail-track-list'),tracks,playAt,{playlist});
       if(!tracks.length)$('detail-track-list').textContent=playlist.loadError||'这张歌单没有曲目。';
@@ -2730,13 +2753,16 @@
       const tracks=data.tracks||[];
       return {...base,...data,source:base.source,loaded:true,loadError:'',name:data.name||base.name,
         cover:data.cover||base.cover,desc:data.description||base.desc||'',
-        reportedCount:data.reportedCount??(base.count>tracks.length?base.count:undefined),
+        reportedCount:data.reportedCount??base.reportedCount??(base.count>tracks.length?base.count:undefined),
         count:tracks.length,tracks};
     }
     async function openPlaylistCard(playlist,from,refresh=false){
       const token=++detailRequest;
       detailFrom=from;
-      if(!refresh&&(from==='user'||playlist.loaded||playlist.tracks?.length||isArtistPlaylist(playlist))){
+      const saved=playlist.tracks?.length||0;
+      const oldPreview=playlist.source==='netease'&&saved===10&&playlist.complete!==true;
+      const incomplete=oldPreview||playlist.reportedCount>saved;
+      if(!refresh&&(from==='user'||isArtistPlaylist(playlist)||(!incomplete&&(playlist.loaded||saved)))){
         showPlaylistDetail(playlist);
         return;
       }
@@ -2745,6 +2771,10 @@
         const data=await playlistRequest('/api/detail',{server:playlist.source,id:playlist.id,refresh:refresh?1:0});
         if(token!==detailRequest||!currentPlaylist)return;
         const updated=detailPlaylist(data.detail,playlist);
+        if(updated.complete===false&&updated.tracks.length<saved){
+          showPlaylistDetail({...playlist,loadError:'这次只读取到部分曲目，已保留先前保存的曲目。'},true);
+          return;
+        }
         if(isFavPlaylist(playlist))commitPlaylists({[FAV_KEY]:favPlaylists.map(entry=>
           playlistKey(entry)===playlistKey(playlist)?updated:entry)});
         showPlaylistDetail(updated,true);
@@ -3771,8 +3801,7 @@
         const title=document.createElement('strong');
         title.textContent=playlist.name;
         const detail=document.createElement('p');
-        detail.textContent=playlistPlatforms[source]+' · '+countForPlaylist(playlist)+
-          (playlist.reportedCount>playlist.tracks.length?'（来源标注 '+playlist.reportedCount+' 首）':'');
+        detail.textContent=playlistPlatforms[source]+' · '+countForPlaylist(playlist,true);
         text.append(title,detail);
         preview.append(makeArtwork(playlist.cover,'import-artwork'),text,
           action(isFavPlaylist(playlist)?'查看收藏':'确认收藏',()=>{

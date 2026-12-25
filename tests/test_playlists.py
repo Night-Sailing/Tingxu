@@ -1,8 +1,43 @@
+import json
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import launcher
+
+
+class NeteasePlaylistTests(unittest.TestCase):
+    def test_reads_full_order_and_keeps_the_preview_metadata(self):
+        ordered = [5, 1, 4, 2, 3]
+        preview = [{'id': 5, 'name': 'Preview'}]
+        playlist = {'id': 7, 'name': 'Example', 'trackCount': len(ordered),
+                    'trackIds': [{'id': key} for key in ordered], 'tracks': preview}
+
+        def metadata(path, **params):
+            if path == 'v6/playlist/detail':
+                return {'playlist': playlist}
+            self.assertEqual(path, 'v3/song/detail')
+            self.assertEqual([int(row['id']) for row in json.loads(params['c'])], ordered[1:])
+            return {'songs': [{'id': key, 'name': str(key)} for key in (2, 3, 1, 4, 9)]}
+
+        with patch.object(launcher, 'cached', side_effect=lambda key, load: load()):
+            with patch.object(launcher, 'netease_metadata', side_effect=metadata):
+                detail = launcher.netease_detail('7')
+        self.assertEqual([int(track['songid']) for track in detail['tracks']], ordered)
+        self.assertEqual(detail['tracks'][0]['name'], 'Preview')
+        self.assertEqual(detail['count'], detail['reportedCount'])
+        self.assertTrue(detail['complete'])
+
+    def test_keeps_reported_total_when_some_metadata_is_unavailable(self):
+        playlist = {'id': 8, 'trackCount': 3, 'trackIds': [{'id': key} for key in (1, 2, 3)],
+                    'tracks': [{'id': 1, 'name': 'First'}]}
+        replies = ({'playlist': playlist}, {'songs': [{'id': 3, 'name': 'Third'}]})
+        with patch.object(launcher, 'cached', side_effect=lambda key, load: load()):
+            with patch.object(launcher, 'netease_metadata', side_effect=replies):
+                detail = launcher.netease_detail('8')
+        self.assertEqual([track['songid'] for track in detail['tracks']], ['1', '3'])
+        self.assertEqual((detail['count'], detail['reportedCount']), (2, 3))
+        self.assertFalse(detail['complete'])
 
 
 class QQPlaylistTests(unittest.TestCase):

@@ -38,8 +38,6 @@ EXTRA_CSS = r'''
   .pl-detail-head{display:flex;gap:18px;margin-bottom:16px;}
   .pl-detail-cover{width:150px;height:150px;border-radius:8px;object-fit:cover;background:#eee;flex:none;}
   .pl-detail-ph{display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#f7a9a9,#ec4141);color:#fff;font-size:22px;font-weight:600;letter-spacing:2px;}
-  .pl-fav{position:absolute;left:8px;bottom:8px;min-width:26px;height:26px;padding:0 6px;border-radius:13px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;z-index:2;}
-  .pl-fav:hover{background:#ec4141;}
   .nc-nav-item[data-nav="my"],#new-playlist-btn,#export-playlist-btn,.playlist-tab[data-tab="favorites"],.playlist-tab[data-tab="playlists"]{display:none!important;}
   .nc-side-btn.active{background:#ffecec;color:#ec4141;font-weight:600;}
   .nc-box{background:#fafafb;border:1px solid #f0f0f2;border-radius:10px;padding:18px;max-width:760px;}

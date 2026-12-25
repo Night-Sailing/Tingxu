@@ -65,14 +65,17 @@
         [...favPlaylists,{...playlist}]}))return;
       refreshPlaylistViews();
     }
-    function countForPlaylist(playlist){
+    function countForPlaylist(playlist,detail=false){
       const loaded=playlist.tracks?.length||0;
       const removed=(playlistEdits[playlistKey(playlist)]||[]).length;
-      if(playlist.reportedCount>loaded&&playlist.loaded){
-        return '已加载 '+visiblePlaylistTracks(playlist).length+' 首';
+      const visible=visiblePlaylistTracks(playlist).length;
+      if(playlist.reportedCount>loaded&&(playlist.loaded||loaded)){
+        const total=Math.max(visible,playlist.reportedCount-removed);
+        return detail?'已加载 '+visible+' / '+total+' 首':total+' 首';
       }
+      if(detail&&playlist.complete===false)return '已加载 '+visible+' 首';
       if(playlist.loaded||loaded||!playlist.source||playlist.source==='local'||isArtistPlaylist(playlist)){
-        return visiblePlaylistTracks(playlist).length+' 首';
+        return visible+' 首';
       }
       return Number.isFinite(playlist.count)?Math.max(0,playlist.count-removed)+' 首':'曲目数待获取';
     }
@@ -97,7 +100,9 @@
     function renderPlaylistCards(grid,items,from,append=false){
       const cards=document.createDocumentFragment();
       for(const input of items){
-        const playlist=from==='user'?input:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input))||input;
+        const saved=from==='user'?null:favPlaylists.find(entry=>playlistKey(entry)===playlistKey(input));
+        const betterCount=saved&&input!==saved&&input.count>(saved.reportedCount??saved.tracks?.length??saved.count??0);
+        const playlist=betterCount?{...saved,reportedCount:input.count}:saved||input;
         const card=document.createElement('article');
         card.className='pl-card';
         const target=action('',()=>openPlaylistCard(playlist,from),'playlist-card-open');
@@ -129,9 +134,13 @@
           menu.append(summary,items);
           card.append(menu);
         }else{
-          const favorite=action(isFavPlaylist(playlist)?'♥ 已收藏':'♡ 收藏',()=>toggleFavPlaylist(playlist),'pl-fav');
-          favorite.setAttribute('aria-pressed',String(isFavPlaylist(playlist)));
-          favorite.setAttribute('aria-label',(isFavPlaylist(playlist)?'取消收藏 ':'收藏 ')+playlist.name);
+          const selected=isFavPlaylist(playlist);
+          const favorite=action('',()=>toggleFavPlaylist(playlist),'pl-fav');
+          favorite.innerHTML=ICONS[selected?'heartOn':'heart'];
+          favorite.querySelector('svg').setAttribute('aria-hidden','true');
+          favorite.title=selected?'取消收藏':'收藏歌单';
+          favorite.setAttribute('aria-pressed',String(selected));
+          favorite.setAttribute('aria-label',(selected?'取消收藏 ':'收藏 ')+playlist.name);
           card.append(favorite);
         }
         cards.append(card);
@@ -375,11 +384,10 @@
       title.textContent=playlist.name;
       const count=document.createElement('span');
       count.className='detail-count';
-      count.textContent=countForPlaylist(playlist);
+      count.textContent=countForPlaylist(playlist,true);
       titleRow.append(title,count);
       const description=document.createElement('p');
-      description.textContent=playlist.reportedCount>tracks.length&&playlist.loaded
-        ?'来源标注 '+playlist.reportedCount+' 首 · '+(playlist.desc||''):(playlist.desc||'');
+      description.textContent=playlist.desc||'';
       const actions=document.createElement('div');
       actions.className='pl-detail-actions';
       const playAt=index=>void playTrack(tracks[index],{type:'detail',index,tracks,playlist});
@@ -395,6 +403,12 @@
       if((playlistEdits[playlistKey(playlist)]||[]).length)actions.append(action('已移除曲目',()=>restorePlaylistTracks(playlist)));
       if(!playlist.source||playlist.source==='local')actions.append(action('删除歌单',()=>deleteUserList(playlist)));
       info.append(titleRow,description,actions);
+      if(playlist.loadError&&tracks.length){
+        const status=document.createElement('p');
+        status.setAttribute('role','status');
+        status.textContent=playlist.loadError;
+        info.append(status);
+      }
       head.replaceChildren(makeArtwork(playlist.cover||tracks.find(track=>track.pic||track.cover)?.cover,'pl-detail-cover'),info);
       renderTrackList($('detail-track-list'),tracks,playAt,{playlist});
       if(!tracks.length)$('detail-track-list').textContent=playlist.loadError||'这张歌单没有曲目。';
@@ -404,13 +418,16 @@
       const tracks=data.tracks||[];
       return {...base,...data,source:base.source,loaded:true,loadError:'',name:data.name||base.name,
         cover:data.cover||base.cover,desc:data.description||base.desc||'',
-        reportedCount:data.reportedCount??(base.count>tracks.length?base.count:undefined),
+        reportedCount:data.reportedCount??base.reportedCount??(base.count>tracks.length?base.count:undefined),
         count:tracks.length,tracks};
     }
     async function openPlaylistCard(playlist,from,refresh=false){
       const token=++detailRequest;
       detailFrom=from;
-      if(!refresh&&(from==='user'||playlist.loaded||playlist.tracks?.length||isArtistPlaylist(playlist))){
+      const saved=playlist.tracks?.length||0;
+      const oldPreview=playlist.source==='netease'&&saved===10&&playlist.complete!==true;
+      const incomplete=oldPreview||playlist.reportedCount>saved;
+      if(!refresh&&(from==='user'||isArtistPlaylist(playlist)||(!incomplete&&(playlist.loaded||saved)))){
         showPlaylistDetail(playlist);
         return;
       }
@@ -419,6 +436,10 @@
         const data=await playlistRequest('/api/detail',{server:playlist.source,id:playlist.id,refresh:refresh?1:0});
         if(token!==detailRequest||!currentPlaylist)return;
         const updated=detailPlaylist(data.detail,playlist);
+        if(updated.complete===false&&updated.tracks.length<saved){
+          showPlaylistDetail({...playlist,loadError:'这次只读取到部分曲目，已保留先前保存的曲目。'},true);
+          return;
+        }
         if(isFavPlaylist(playlist))commitPlaylists({[FAV_KEY]:favPlaylists.map(entry=>
           playlistKey(entry)===playlistKey(playlist)?updated:entry)});
         showPlaylistDetail(updated,true);

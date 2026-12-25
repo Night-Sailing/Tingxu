@@ -138,8 +138,6 @@
   .pl-name { color: var(--ink); font-size: 14px; font-weight: 650; margin-top: 10px; line-height: 1.45; }
   .pl-author, .pl-empty, .pl-loading, .trk-foot, .import-tips { color: var(--secondary); }
   .pl-badge { display: none; }
-  .pl-fav { background: #18342bd9; }
-  .pl-fav:hover { background: var(--green-deep); }
   .pl-play { display: none; }
   .pl-detail-head { align-items: start; gap: 23px; }
   .pl-detail-info h2 { font-size: clamp(23px, 2vw, 30px); color: var(--ink); overflow-wrap: anywhere; }
@@ -448,8 +446,12 @@
   .playlist-page-footer { margin: 18px 0 0; color: var(--secondary); }
   .playlist-page-footer:empty { margin: 0; }
   #playlist-grid > .pl-empty { grid-column: 1 / -1; }
-  .playlist-card-open { display: block; width: 100%; padding: 0; text-align: left; border: 0; background: none; cursor: pointer; color: inherit; }
-  .pl-card { position: relative; }
+  .pl-card { position: relative; display: flex; flex-direction: column; }
+  .playlist-card-open {
+    display: flex; flex: 1; flex-direction: column; width: 100%; padding: 0;
+    text-align: left; border: 0; background: none; cursor: pointer; color: inherit;
+  }
+  .pl-card .pl-cover { flex: none; }
   .pl-card .pl-cover, .pl-detail-cover, .trk-cover, .queue-artwork, .import-artwork, .artist-artwork {
     position: relative; display: grid; place-items: center; overflow: hidden; background: var(--mint);
   }
@@ -459,11 +461,20 @@
   .artwork-placeholder { color: var(--green); font-size: 1.4em; }
   .pl-cover .artwork-placeholder, .pl-detail-cover .artwork-placeholder { font-size: 2.6em; }
   .pl-mask { z-index: 2; background: #17372bdc; color: #fff; white-space: nowrap; }
-  .pl-fav { top: 8px; bottom: auto; border: 0; height: 26px; font-size: 12px; }
-  .pl-author { display: block; padding-top: 2px; }
+  .pl-author {
+    display: flex; align-items: center; min-height: 30px; margin-top: auto; padding-right: 34px;
+  }
+  .pl-fav {
+    position: absolute; inset: auto 0 0 auto; display: grid; place-items: center;
+    width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--control-radius);
+    color: var(--secondary); background: transparent; cursor: pointer;
+  }
+  .pl-fav[aria-pressed="true"] { color: var(--green); }
+  .pl-fav:hover { color: var(--green-deep); background: var(--mint); }
+  .pl-fav svg { width: 16px; height: 16px; }
   .playlist-card-menu { position: absolute; bottom: 0; right: 0; }
+  .playlist-card-menu > summary { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; }
   .playlist-card-menu .track-menu-items { z-index: 5; }
-  .pl-card:has(.playlist-card-menu) .pl-author { padding-right: 34px; }
   .queue-artwork { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 7px; }
   .import-artwork { flex: 0 0 58px; width: 58px; height: 58px; border-radius: 8px; }
   .artist-artwork { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; }
