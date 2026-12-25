@@ -2,53 +2,9 @@
   <img src="brand.png" alt="听序" width="112">
 </p>
 
-<p align="center">
-  <strong>学习收获更多有趣的内容, 欢迎关注微信公众号：Charles的皮卡丘</strong>
-</p>
+# 听序
 
-# 🌟 Overview
-
-MusicSquare is a simple music search, download, and play website. 
-It provides a lightweight, browser-friendly interface to search, play, and download music directly from your GitHub Pages site.
-
-This GitHub Pages deployment is available at:
-
-👉 **Live URL:** <https://charlespikachu.github.io/musicsquare/>
-
-
-## ✨ Key Features
-
-- 🎵 **Online music search & playback**  
-  Supports searching songs by keyword and playing them directly in the browser.
-
-- 📻 **Multiple music sources**  
-  Integrates online platforms such as Netease, Kuwo, JOOX and QQ.
-
-- 💛 **Cute & simple UI**  
-  A clean, playful interface themed around Pikachu and casual music listening.
-
-
-## 🚀 How to Use
-
-1. Open the live site:  
-   👉 <https://charlespikachu.github.io/musicsquare/>
-
-2. Use the search box to input an artist name or song title (e.g., “周杰伦”).
-
-3. Click on a result to start playback and enjoy the music.
-
-
-## 💻 Development & Customization
-
-- This site is hosted via **GitHub Pages**.
-- You can customize:
-  - Theme (colors, background, icons)
-  - API endpoints (e.g., your own proxy/bridge server for Netease, Kuwo, JOOX and QQ.)
-  - Player behavior (autoplay, playlist, lyrics panel, etc.)
-
-For more details, check the source files in this repository and adjust the HTML / CSS / JavaScript as needed.
-
-## 听序 · Windows desktop build
+## Windows 桌面版构建
 
 The desktop version uses Python 3.14 and pywebview. From the repository root:
 
@@ -81,7 +37,7 @@ Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\Mus
 
 ## 手机播放
 
-MusicSquare 的手机网关独立于桌面窗口运行。手机连上 Tailscale 后，在 Ever Play 中打开原来的 Navidrome / Subsonic 服务器并刷新歌单。搜索和播放使用 MusicSquare 的音源。桌面自建歌单和收藏歌单可在手机上读取，播放进度由各端自行保存。
+听序的手机网关独立于桌面窗口运行。手机连上 Tailscale 后，在 Ever Play 中打开原来的 Navidrome / Subsonic 服务器并刷新歌单。搜索和播放使用听序的音源。桌面自建歌单和收藏歌单可在手机上读取，播放进度由各端自行保存。
 
 在 Windows 上可以用以下命令启动。将 Tailscale IP 和旧网关配置路径替换为本机的值。
 
@@ -89,6 +45,6 @@ MusicSquare 的手机网关独立于桌面窗口运行。手机连上 Tailscale 
 python mobile_gateway.py --host TAILSCALE_IPV4 --port 4533 --config "PATH_TO_OLD_GATEWAY\config.json"
 ```
 
-配置文件提供现有的登录账号。网关也会读取与配置文件同目录的旧 `library.json`，保留原有歌单和当前的「每日推荐」内容。旧推荐任务由旧网关负责。新网关通过 MusicSquare 按歌名和歌手匹配旧歌单里的曲目。
+配置文件提供现有的登录账号。网关也会读取与配置文件同目录的旧 `library.json`，保留原有歌单和当前的「每日推荐」内容。旧推荐任务由旧网关负责。新网关通过听序按歌名和歌手匹配旧歌单里的曲目。
 
 The `main` branch tracks `origin/main` on the D: drive. After verifying each update, commit its source changes and run `git push origin main`.
