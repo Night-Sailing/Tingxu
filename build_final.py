@@ -326,7 +326,10 @@ EXTRA_JS = r'''
         const el=$('view-'+v); if(el)el.classList.toggle('active',v===name);
       });
       document.querySelectorAll('.nc-nav-item').forEach(el=>{
-        el.classList.toggle('active', el.dataset.nav===nav);
+        const active=el.dataset.nav===nav;
+        el.classList.toggle('active',active);
+        if(active)el.setAttribute('aria-current','page');
+        else el.removeAttribute('aria-current');
       });
       const ib=$('import-playlist-btn'); if(ib)ib.classList.toggle('active',name==='import');
       const sb=$('shortcut-toggle-btn'); if(sb)sb.classList.toggle('active',name==='settings');
@@ -1127,12 +1130,13 @@ js = js[:start] + desktop_js + '\n' + js[end:]
 js = js.replace('      setupHomeNav();\n', '      setupDesktop();\n      setupHomeNav();\n', 1)
 
 html = html.replace('<div id="fav-grid" class="pl-grid"></div>', '<div id="fav-grid" class="pl-grid"></div><div id="fav-track-list" hidden></div>', 1)
-html = html.replace('<button type="button" class="nc-nav-item" data-nav="fav">我的音乐</button>', '''<nav id="music-tabs" aria-label="我的音乐">
-      <div class="music-nav-title">我的音乐</div>
+html = html.replace('<button type="button" class="nc-nav-item" data-nav="fav">我的音乐</button>', '''<nav id="music-tabs" aria-label="收藏与歌单">
       <button type="button" class="nc-nav-item" data-nav="music-tracks" data-tab="tracks">收藏歌曲</button>
       <button type="button" class="nc-nav-item" data-nav="music-playlists" data-tab="playlists">收藏歌单</button>
       <button type="button" class="nc-nav-item" data-nav="music-user" data-tab="user">自建歌单</button>
     </nav>''', 1)
+html = html.replace('    <div class="nc-side-sep"></div>\n    <button id="shortcut-toggle-btn"',
+                    '    <button id="shortcut-toggle-btn"', 1)
 html = html.replace('<div id="settings-box" class="nc-box"></div>', '''<div id="settings-box" class="nc-box"></div>
       <div class="nc-section-title">收藏与歌单备份</div>
       <div class="nc-box"><button id="library-export" class="desk-button">导出 JSON</button>

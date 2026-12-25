@@ -27,7 +27,7 @@
   .nc-nav-item, .nc-side-btn { color: var(--secondary); background: transparent; text-align: left; border: 0; border-radius: 9px; padding: 11px 14px; font-size: 14px; width: 100%; }
   .nc-nav-item:hover, .nc-side-btn:hover { background: #e0e7de; color: var(--ink); }
   .nc-nav-item.active, .nc-side-btn.active { background: #dbe9dd; color: var(--green-deep); font-weight: 700; }
-  .nc-side-sep { background: var(--line); margin: 13px 8px; }
+  .nc-side-sep { background: var(--line); margin: 6px 0; }
   #shortcut-toggle-btn { margin-top: auto; }
   .nc-main { background: var(--paper); }
   .nc-toolbar { background: var(--paper); border-bottom: 1px solid var(--line); padding: 17px clamp(20px, 3vw, 46px); }
@@ -104,9 +104,7 @@
   .pl-back, .pl-detail-info p { color: var(--secondary); }
   .pl-detail-cover { border-radius: 12px; }
   .detail-count, .detail-fav-btn.on, .source-pill, .lossless-pill { background: var(--mint); color: var(--green-deep); border-color: #cbded0; }
-  #music-tabs { display: grid; gap: 4px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .music-nav-title { padding: 4px 14px; color: var(--secondary); font-size: 12px; font-weight: 650; }
-  #music-tabs button { padding-left: 20px; }
+  #music-tabs { display: grid; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
   .desk-panel-button { border: 1px solid transparent; border-radius: 7px; padding: 7px 9px; background: transparent; color: var(--secondary); cursor: pointer; white-space: nowrap; }
   .desk-panel-button:is([aria-expanded="true"],:hover) { background: var(--mint); color: var(--green-deep); }
   #fav-track-list:not([hidden]) { min-height: 42px; color: var(--secondary); }
