@@ -37,7 +37,11 @@ Favorites, personal playlists, and preferences are stored in `%LOCALAPPDATA%\Mus
 
 ## 手机播放
 
-听序的手机网关独立于桌面窗口运行。手机连上 Tailscale 后，在 Ever Play 中打开原来的 Navidrome / Subsonic 服务器并刷新歌单。搜索和播放使用听序的音源。桌面自建歌单和收藏歌单可在手机上读取，播放进度由各端自行保存。
+听序的手机网关独立于桌面窗口运行。桌面自建歌单和收藏歌单可在手机上读取，播放进度由各端自行保存。可在自己的 Windows 电脑或云服务器上部署。[听序手机网关自建指南](docs/mobile-gateway.md)
+
+### 迁移已有网关
+
+手机连上 Tailscale 后，在 Ever Play 中打开原来的 Navidrome / Subsonic 服务器并刷新歌单。搜索和播放使用听序的音源。
 
 在 Windows 上可以用以下命令启动。将 Tailscale IP 和旧网关配置路径替换为本机的值。
 
